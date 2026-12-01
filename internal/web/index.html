@@ -3,60 +3,166 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Tagwatch — container image updates</title>
 <style>
-:root { color-scheme: light dark; --bg:#f7f6f2; --fg:#202b29; --muted:#52605b; --line:#b8c2bb; --accent:#175e48; --warn:#873818; }
+:root {
+  color-scheme:light dark;
+  --bg:#f3f5f9; --surface:#ffffff; --subtle:#f8fafc; --fg:#182234;
+  --muted:#526176; --line:#dce2ec; --accent:#4338ca; --accent-bg:#eeedff;
+  --success:#176044; --success-bg:#e9f6ef; --warn:#92400e; --warn-bg:#fff4df;
+  --shadow:0 4px 24px #18223406;
+}
 * { box-sizing:border-box; }
-body { margin:0 auto; max-width:76rem; padding:2rem 1rem; background:var(--bg); color:var(--fg); font:1rem/1.6 system-ui,sans-serif; }
-header { border-top:4px solid var(--accent); padding-top:1rem; }
-h1 { margin:.2rem 0; font: bold 2.4rem/1.2 Georgia,serif; }
-h2 { font-size:1.35rem; overflow-wrap:anywhere; }
-h3 { font-size:1rem; margin-top:1.5rem; }
-p { margin:.5rem 0; }
-.meta, footer { color:var(--muted); font-size:.9rem; }
-section { border-top:1px solid var(--line); margin-top:2rem; padding-top:.5rem; }
-.error { border-left:3px solid var(--warn); padding:.5rem 1rem; color:var(--warn); overflow-wrap:anywhere; }
-.scroll { overflow-x:auto; }
-table { width:100%; border-collapse:collapse; text-align:left; font-size:.95rem; }
-th, td { padding:.65rem .6rem; border-bottom:1px solid var(--line); vertical-align:top; }
-th:first-child, td:first-child { padding-left:0; }
-code { font: .9em/1.5 ui-monospace,monospace; overflow-wrap:anywhere; }
-details { max-width:35rem; }
-summary { cursor:pointer; }
-summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-li { margin:.3rem 0; }
-footer { margin-top:3rem; padding-top:1rem; border-top:1px solid var(--line); }
-@media(prefers-color-scheme:dark) { :root { --bg:#18211e; --fg:#e3e9e4; --muted:#b0beb5; --line:#53695c; --accent:#8bd5b0; --warn:#ffb48c; } }
+body { margin:0; background:var(--bg); color:var(--fg); font:.9375rem/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased; }
+a { color:var(--accent); }
+a:focus-visible, summary:focus-visible, .scroll:focus-visible { outline:3px solid var(--accent); outline-offset:4px; border-radius:4px; }
+.shell { max-width:78rem; margin:0 auto; padding:0 2rem; }
+.topbar { background:var(--surface); border-bottom:1px solid var(--line); }
+.topbar .shell, .brand, .heading, .section-heading { display:flex; align-items:center; gap:1rem; }
+.topbar .shell { min-height:5rem; justify-content:space-between; }
+.brand { gap:.75rem; }
+.brand-mark { display:grid; place-items:center; width:2.5rem; height:2.5rem; border-radius:.8rem; background:var(--accent); color:var(--surface); font-size:1.3rem; font-weight:800; }
+.brand-name { font-size:1.15rem; font-weight:750; letter-spacing:-.04em; }
+.topbar-note { border-left:1px solid var(--line); padding-left:1rem; color:var(--muted); font-size:.8rem; }
+.refresh { padding:.45rem .9rem; border:1px solid var(--line); border-radius:.6rem; text-decoration:none; font-size:.85rem; font-weight:650; }
+.refresh:hover { background:var(--accent-bg); border-color:var(--accent); }
+main.shell { padding-top:2.75rem; }
+h1, h2, h3, p { margin:0; }
+h1 { font-size:clamp(1.8rem,4vw,2.6rem); line-height:1.2; letter-spacing:-.05em; font-weight:750; }
+h2 { font-size:1.05rem; line-height:1.5; letter-spacing:-.025em; overflow-wrap:anywhere; }
+h3 { font-size:.9rem; font-weight:650; }
+.eyebrow { color:var(--accent); font-size:.7rem; font-weight:750; letter-spacing:.14em; text-transform:uppercase; margin-bottom:.65rem; }
+.intro { margin-top:.75rem; color:var(--muted); max-width:42rem; }
+.overview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:1.75rem 0 1rem; border:1px solid var(--line); border-radius:.9rem; background:var(--surface); box-shadow:var(--shadow); }
+.overview div { padding:1.1rem 1.4rem; }
+.overview div + div { border-left:1px solid var(--line); }
+dt { color:var(--muted); font-size:.75rem; font-weight:600; }
+dd { margin:.3rem 0 0; font-size:1.5rem; font-weight:700; letter-spacing:-.04em; }
+dd span { color:var(--muted); font-size:.8rem; font-weight:400; letter-spacing:0; }
+.report-meta { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.3rem 1.5rem; color:var(--muted); font-size:.75rem; }
+.section-heading { justify-content:space-between; margin:2rem 0 .85rem; }
+.section-heading h2 { font-family:inherit; }
+.meta, footer { color:var(--muted); font-size:.8rem; }
+.repository { margin-bottom:1.25rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); box-shadow:var(--shadow); }
+.repo-header { padding:1.25rem 1.5rem; border-bottom:1px solid var(--line); }
+.heading { justify-content:space-between; align-items:flex-start; }
+.heading h2 { min-width:0; }
+.badge { display:inline-flex; align-items:center; gap:.4rem; flex-shrink:0; border-radius:2rem; padding:.2rem .65rem; color:var(--muted); background:var(--bg); font-size:.7rem; font-weight:650; }
+.badge::before { content:""; width:.375rem; height:.375rem; border-radius:50%; background:currentColor; }
+.badge.success { color:var(--success); background:var(--success-bg); }
+.badge.warning { color:var(--warn); background:var(--warn-bg); }
+.repo-meta { display:flex; flex-wrap:wrap; gap:.25rem 1.5rem; margin-top:.65rem; }
+.repo-body { padding:1.25rem 1.5rem 1.5rem; }
+.error { border:1px solid var(--warn); border-left-width:3px; border-radius:.6rem; padding:.8rem 1rem; margin-bottom:1rem; color:var(--warn); background:var(--warn-bg); overflow-wrap:anywhere; }
+.report-error { margin-top:1.25rem; }
+.running { background:var(--subtle); border:1px solid var(--line); border-radius:.75rem; padding:1rem 1.1rem; margin-bottom:1rem; min-width:0; }
+.running h3 { overflow-wrap:anywhere; }
+.running-label { font-size:.65rem; text-transform:uppercase; letter-spacing:.1em; color:var(--muted); margin-bottom:.3rem; font-weight:700; }
+.image-ref { margin-top:.4rem; }
+.comparison { margin-top:.6rem; font-size:.85rem; }
+.running .meta { margin-top:.3rem; }
+.baseline { border-left:2px solid var(--accent); padding-left:1rem; margin:1.25rem 0; }
+.history-heading { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .6rem; margin:1.25rem 0 .75rem; }
+.history-heading:first-child { margin-top:0; }
+.empty { padding:1rem 1.1rem; border:1px dashed var(--line); border-radius:.65rem; color:var(--muted); font-size:.85rem; }
+.scroll { overflow-x:auto; border:1px solid var(--line); border-radius:.65rem; }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:.8rem; }
+caption { text-align:left; padding:.85rem 1rem; }
+th, td { padding:.8rem 1rem; border-top:1px solid var(--line); vertical-align:top; }
+th { background:var(--subtle); color:var(--muted); font-size:.7rem; font-weight:650; white-space:nowrap; }
+td { min-width:8rem; }
+td:nth-child(3) { white-space:nowrap; }
+tbody tr:hover { background:var(--subtle); }
+code { font:.9em/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
+h2 code { font-size:1em; font-weight:650; }
+details { min-width:10rem; max-width:30rem; }
+details div { margin-top:.5rem; }
+summary { cursor:pointer; color:var(--accent); font-weight:600; }
+.versions { display:flex; flex-wrap:wrap; gap:.4rem; list-style:none; margin:.6rem 0 0; padding:0; }
+.versions li { border:1px solid var(--line); background:var(--surface); border-radius:.4rem; padding:.15rem .55rem; }
+.update-label { margin-top:.75rem; font-size:.8rem; font-weight:650; color:var(--accent); }
+footer { margin-top:2rem; padding:1.5rem 0 2rem; border-top:1px solid var(--line); font-size:.75rem; }
+footer p + p { margin-top:.4rem; }
+@media(prefers-color-scheme:dark) {
+  :root {
+    --bg:#0d121d; --surface:#151d2b; --subtle:#111927; --fg:#edf1f8;
+    --muted:#a8b5c9; --line:#303d52; --accent:#b4adff; --accent-bg:#282647;
+    --success:#87ddba; --success-bg:#19382f; --warn:#ffce85; --warn-bg:#392c1c;
+    --shadow:0 4px 24px #00000014;
+  }
+}
+@media(max-width:640px) {
+  .shell { padding:0 1rem; }
+  .topbar .shell { min-height:4.25rem; }
+  .topbar-note { display:none; }
+  main.shell { padding-top:1.75rem; }
+  .overview div { padding:.9rem .75rem; }
+  dd { font-size:1.25rem; }
+  dd span { display:block; font-size:.7rem; }
+  .repo-header, .repo-body { padding:1rem; }
+  .heading { flex-wrap:wrap; gap:.6rem; }
+  .repo-meta { gap:.25rem; flex-direction:column; }
+}
+@media(prefers-contrast:more) {
+  :root { --muted:var(--fg); --line:var(--fg); }
+}
 </style>
 </head>
 <body>
-<header>
-<p class="meta">CONTAINER IMAGE UPDATE REPORT</p>
-<h1>Tagwatch</h1>
-<p>New releases. Changed image digests. Nothing deployed automatically.</p>
-<p class="meta">Report generated: {{time .Generated}} · Poll delay: {{.Interval}} after each check</p>
-<p class="meta">{{.DockerStatus}}</p>
+<header class="topbar">
+<div class="shell">
+<div class="brand"><span class="brand-mark" aria-hidden="true">t</span><span class="brand-name">Tagwatch</span><span class="topbar-note">Container image intelligence</span></div>
+<a class="refresh" href="/">Refresh report <span aria-hidden="true">↻</span></a>
+</div>
 </header>
-{{if .StateError}}<p class="error" role="alert">{{.StateError}}</p>{{end}}
+<main class="shell">
+<header>
+<p class="eyebrow">Container image update report</p>
+<h1>Your image watchlist.</h1>
+<p class="intro">New releases. Changed image digests.<br>Visibility into your containers. Nothing deployed automatically.</p>
+</header>
+<dl class="overview" aria-label="Report overview">
+<div><dt>Repositories</dt><dd>{{len .Repositories}} <span>watched</span></dd></div>
+<div><dt>Poll delay</dt><dd>{{.Interval}} <span>after each check</span></dd></div>
+<div><dt>Change history</dt><dd>{{.HistoryDays}} <span>days retained</span></dd></div>
+</dl>
+<div class="report-meta">
+<p>Report generated: {{time .Generated}}</p>
+<p>{{.DockerStatus}}</p>
+</div>
+{{if .StateError}}<p class="error report-error" role="alert">{{.StateError}}</p>{{end}}
+<div class="section-heading"><h2>Repositories</h2><span class="meta">Registry checks &amp; running images</span></div>
 {{range .Repositories}}
-<section aria-label="{{.Image}}">
+<section class="repository" aria-label="{{.Image}}">
+<header class="repo-header">
+<div class="heading">
 <h2><code>{{.Image}}</code></h2>
-<p class="meta">Last successful check: {{time .LastSuccess}} · Last attempt: {{time .LastAttempt}} · {{.TagCount}} tracked tags</p>
+{{if .Error}}<span class="badge warning">Check failed</span>{{else if .Initialized}}<span class="badge success">Checked</span>{{else}}<span class="badge">Awaiting baseline</span>{{end}}
+</div>
+<div class="repo-meta meta"><span>Last successful check: {{time .LastSuccess}}</span><span>Last attempt: {{time .LastAttempt}}</span><span>{{.TagCount}} tracked tags</span></div>
+</header>
+<div class="repo-body">
 {{if .Error}}<p class="error" role="alert">Check failed; showing previous successful results. {{.Error}}</p>{{end}}
-{{if not .Initialized}}<p>Waiting for the first successful check to establish a baseline.</p>{{end}}
+{{if not .Initialized}}<p class="empty">Waiting for the first successful check to establish a baseline.</p>{{end}}
 {{range .Running}}
-<h3>Running: {{.Name}}</h3>
-<p><code>{{.Image}}</code></p>
-<p>{{.Status}}</p>
-{{if .Updates}}<p>Newer matching versions:</p><ul>{{range .Updates}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="meta">No newer matching versions found, or version ordering is unavailable.</p>{{end}}
+<div class="running">
+<p class="running-label">Running container</p>
+<h3>{{.Name}}</h3>
+<p class="image-ref"><code>{{.Image}}</code></p>
+<p class="comparison">{{.Status}}</p>
+{{if .Updates}}<p class="update-label">Newer matching versions</p><ul class="versions">{{range .Updates}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="meta">No newer matching versions found, or version ordering is unavailable.</p>{{end}}
+</div>
 {{end}}
 {{if .Baseline}}
+<div class="baseline">
 <h3>Versions newer than configured baseline <code>{{.Baseline}}</code></h3>
-{{if .Updates}}<ul>{{range .Updates}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="meta">No newer matching versions found.</p>{{end}}
+{{if .Updates}}<ul class="versions">{{range .Updates}}<li><code>{{.}}</code></li>{{end}}</ul>{{else}}<p class="meta">No newer matching versions found.</p>{{end}}
+</div>
 {{end}}
-<h3>Observed changes · last {{$.HistoryDays}} days</h3>
+<div class="history-heading"><h3>Observed changes</h3><span class="meta">Last {{$.HistoryDays}} days</span></div>
 {{if .History}}
-<div class="scroll"><table>
+<div class="scroll" role="region" aria-label="Observed changes for {{.Image}}" tabindex="0"><table>
 <caption class="meta">{{if .Running}}Pending changes: newly observed tags and digest changes not yet running in every container of this repository{{else}}Newly observed tags and digest changes since the initial baseline{{end}}</caption>
 <thead><tr><th scope="col">Tag</th><th scope="col">Change</th><th scope="col">Detected (UTC)</th><th scope="col">Digest</th></tr></thead>
 <tbody>{{range .History}}<tr>
@@ -64,12 +170,16 @@ footer { margin-top:3rem; padding-top:1rem; border-top:1px solid var(--line); }
 <td><details><summary>Show digest{{if .Previous}} change{{end}}</summary>{{if .Previous}}<div>Before: <code>{{.Previous}}</code></div>{{end}}<div>Now: <code>{{.Digest}}</code></div></details></td>
 </tr>{{end}}</tbody>
 </table></div>
-{{else}}<p class="meta">{{if .Running}}No pending changes: every observed tag and digest change is already running in this repository's containers, or is older than it.{{else}}No changes recorded in this period. The first successful check establishes the baseline without reporting existing tags as new.{{end}}</p>{{end}}
+{{else}}<p class="empty">{{if .Running}}No pending changes: every observed tag and digest change is already running in this repository's containers, or is older than it.{{else}}No changes recorded in this period. The first successful check establishes the baseline without reporting existing tags as new.{{end}}</p>{{end}}
+</div>
 </section>
+{{else}}
+<p class="empty">No repositories configured.</p>
 {{end}}
 <footer>
 <p>Detection times record when Tagwatch observed a change, not the registry push time. Reload this page to see the latest report.</p>
 <p>Version comparisons use SemVer precedence. Index digest changes may affect a different platform; running-image comparisons use the container's platform and image config digest.</p>
 </footer>
+</main>
 </body>
 </html>

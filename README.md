@@ -16,6 +16,9 @@ automatic image updates.
 - Per-repository regex allow/deny filters. Deny takes precedence.
 - Persistent JSON baselines and configurable change history (30 days by default).
 - Optional inspection of running Docker containers through a Unix socket.
+- Responsive report with high-contrast light and dark palettes that automatically
+  follow your system/browser theme, keyboard-accessible digest details, and a
+  refresh link. No JavaScript or external fonts required.
 - Two-stage container build: `golang:1.27-alpine` → `alpine:3.24`.
   Only the compiled binary, certificates, and example config enter the runtime.
   The runtime runs as UID/GID `10001`, not root.

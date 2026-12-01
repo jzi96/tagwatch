@@ -53,3 +53,49 @@ func TestPageAndHealth(t *testing.T) {
 		t.Fatal("unescaped dynamic data")
 	}
 }
+
+func TestRepositoryCheckStatus(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		initialized bool
+		checkError  string
+		want        string
+	}{
+		{"pending", false, "", "Awaiting baseline"},
+		{"checked", true, "", "Checked"},
+		{"failed_after_success", true, "registry unavailable", "Check failed"},
+		{"failed_before_baseline", false, "registry unavailable", "Check failed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			err := view.Execute(&b, monitor.Report{Repositories: []monitor.RepositoryReport{{
+				Image: "alpine", Initialized: tt.initialized, Error: tt.checkError,
+			}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := b.String()
+			for _, status := range []string{"Awaiting baseline", "Checked", "Check failed"} {
+				if got := strings.Contains(body, ">"+status+"</span>"); got != (status == tt.want) {
+					t.Errorf("badge %q present = %v; want badge %q", status, got, tt.want)
+				}
+			}
+			if tt.checkError != "" && !strings.Contains(body, `role="alert">Check failed; showing previous successful results. registry unavailable`) {
+				t.Fatal("check failure details must remain visible")
+			}
+			if got := strings.Contains(body, "Waiting for the first successful check"); got == tt.initialized {
+				t.Fatal("baseline message does not reflect initialization")
+			}
+		})
+	}
+}
+
+func TestReportWithoutRepositories(t *testing.T) {
+	var b strings.Builder
+	if err := view.Execute(&b, monitor.Report{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "No repositories configured.") || strings.Contains(b.String(), `class="repository"`) {
+		t.Fatal("empty report should explain the missing repositories without rendering a repository card")
+	}
+}
