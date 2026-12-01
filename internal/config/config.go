@@ -35,10 +35,17 @@ type Repository struct {
 	IncludePrereleases bool     `yaml:"include_prereleases"`
 	Allow              []string `yaml:"allow"`
 	Deny               []string `yaml:"deny"`
+	compiledAllow      []compiledFilter
+	compiledDeny       []compiledFilter
 	// Scope selects which tags get manifest requests after the baseline exists:
 	// "all" (default) checks every accepted tag, "pending" checks only tags that
 	// could still appear as a pending change.
 	Scope string `yaml:"scope"`
+}
+
+type compiledFilter struct {
+	pattern string
+	regex   *regexp.Regexp
 }
 
 func Load(path string) (Config, error) {
@@ -83,7 +90,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("configure at least one repository")
 	}
 	seen := map[string]bool{}
-	for _, r := range c.Repositories {
+	for i := range c.Repositories {
+		r := &c.Repositories[i]
 		repo, err := ParseRepository(r.Image)
 		if err != nil {
 			return fmt.Errorf("repository %q: %w", r.Image, err)
@@ -95,10 +103,8 @@ func (c Config) Validate() error {
 		if r.Scope != "" && r.Scope != "all" && r.Scope != "pending" {
 			return fmt.Errorf("%s: scope must be all or pending", r.Image)
 		}
-		for _, pattern := range append(append([]string{}, r.Allow...), r.Deny...) {
-			if _, err := regexp.Compile(pattern); err != nil {
-				return fmt.Errorf("%s: invalid filter: %w", r.Image, err)
-			}
+		if err := r.compileFilters(); err != nil {
+			return fmt.Errorf("%s: invalid filter: %w", r.Image, err)
 		}
 		if r.Baseline != "" {
 			if _, err := name.NewTag(repo.Name()+":"+r.Baseline, name.StrictValidation); err != nil {
@@ -110,6 +116,31 @@ func (c Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+func (r *Repository) compileFilters() error {
+	allow, err := compileFilters(r.Allow)
+	if err != nil {
+		return err
+	}
+	deny, err := compileFilters(r.Deny)
+	if err != nil {
+		return err
+	}
+	r.compiledAllow, r.compiledDeny = allow, deny
+	return nil
+}
+
+func compileFilters(patterns []string) ([]compiledFilter, error) {
+	compiled := make([]compiledFilter, 0, len(patterns))
+	for _, pattern := range patterns {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, err
+		}
+		compiled = append(compiled, compiledFilter{pattern: pattern, regex: re})
+	}
+	return compiled, nil
 }
 
 func ParseRepository(s string) (name.Repository, error) {
@@ -134,20 +165,11 @@ func Version(tag string) *semver.Version {
 // Accept applies deny first, then allow, then semantic-version policy.
 // Regexes are unanchored unless the configuration uses ^ and $.
 func (r Repository) Accept(tag string) bool {
-	for _, p := range r.Deny {
-		if regexp.MustCompile(p).MatchString(tag) {
-			return false
-		}
+	if matchesAny(r.Deny, r.compiledDeny, tag) {
+		return false
 	}
 	if len(r.Allow) > 0 {
-		matched := false
-		for _, p := range r.Allow {
-			if regexp.MustCompile(p).MatchString(tag) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
+		if !matchesAny(r.Allow, r.compiledAllow, tag) {
 			return false
 		}
 	}
@@ -158,6 +180,21 @@ func (r Repository) Accept(tag string) bool {
 		}
 	}
 	return v == nil || r.IncludePrereleases || v.Prerelease() == ""
+}
+
+func matchesAny(patterns []string, compiled []compiledFilter, tag string) bool {
+	for i, pattern := range patterns {
+		if i < len(compiled) && compiled[i].pattern == pattern {
+			if compiled[i].regex.MatchString(tag) {
+				return true
+			}
+			continue
+		}
+		if regexp.MustCompile(pattern).MatchString(tag) {
+			return true
+		}
+	}
+	return false
 }
 
 func CompareTags(a, b string) int {

@@ -39,6 +39,38 @@ func TestFilters(t *testing.T) {
 	}
 }
 
+func TestValidateCompilesFiltersForRepeatedMatches(t *testing.T) {
+	c := Config{
+		Listen: ":8080", Interval: "1h", Timeout: "5m", StateFile: "state.json",
+		HistoryDays: 30, ScanConcurrency: 12, PollConcurrency: 3,
+		Repositories: []Repository{{
+			Image: "alpine", IncludePrereleases: true,
+			Allow: []string{`^v?[0-9]+\.[0-9]+\.[0-9]+(-.*)?$`},
+			Deny:  []string{`(?i)nightly`},
+		}},
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := c.Repositories[0]
+	if len(repo.compiledAllow) != 1 || len(repo.compiledDeny) != 1 {
+		t.Fatalf("compiled filters: allow=%d deny=%d", len(repo.compiledAllow), len(repo.compiledDeny))
+	}
+	allowRegex, denyRegex := repo.compiledAllow[0].regex, repo.compiledDeny[0].regex
+	for i := 0; i < 10; i++ {
+		if !repo.Accept("v1.2.3") {
+			t.Fatal("allow filter rejected a matching tag")
+		}
+		if repo.Accept("1.2.3-nightly") {
+			t.Fatal("deny filter accepted a matching tag")
+		}
+	}
+	if repo.compiledAllow[0].regex != allowRegex || repo.compiledDeny[0].regex != denyRegex {
+		t.Fatal("compiled filters were not retained for repeated matches")
+	}
+}
+
 func TestRepositoryNames(t *testing.T) {
 	for input, want := range map[string]string{
 		"stalwartlabs/stalwart":                "index.docker.io/stalwartlabs/stalwart",
