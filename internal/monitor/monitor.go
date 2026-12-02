@@ -205,7 +205,7 @@ func (m *Monitor) pollConcurrency() int {
 func (m *Monitor) scanConcurrency() int {
 	n := m.cfg.ScanConcurrency
 	if n < 1 {
-		return 12
+		return 4
 	}
 	if n > 64 {
 		return 64

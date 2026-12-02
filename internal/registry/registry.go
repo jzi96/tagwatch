@@ -15,6 +15,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -58,11 +59,69 @@ type Client struct {
 	Transport http.RoundTripper
 	// Now overrides the clock, mainly for tests.
 	Now func() time.Time
+	// RequestsPerSecond and MaxConcurrent limit HTTP requests per host (registry and
+	// token service separately), shared by all repositories and kept across polls.
+	// Zero means unlimited.
+	RequestsPerSecond float64
+	MaxConcurrent     int
 
 	mu      sync.Mutex
 	puller  *remote.Puller
 	blocked map[string]time.Time // registry host -> no requests before
 	hints   map[string]time.Time // request host -> last Retry-After
+	limits  map[string]*hostLimit
+}
+
+type hostLimit struct {
+	slots chan struct{}
+	rate  *rate.Limiter
+}
+
+func (c *Client) hostLimit(host string) *hostLimit {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if l, ok := c.limits[host]; ok {
+		return l
+	}
+	l := &hostLimit{}
+	if c.MaxConcurrent > 0 {
+		l.slots = make(chan struct{}, c.MaxConcurrent)
+	}
+	if c.RequestsPerSecond > 0 {
+		l.rate = rate.NewLimiter(rate.Limit(c.RequestsPerSecond), 1)
+	}
+	if c.limits == nil {
+		c.limits = map[string]*hostLimit{}
+	}
+	c.limits[host] = l
+	return l
+}
+
+// limiter sits below the library's retry transport, so retries are limited as well.
+// A slot is held until the response headers arrive: the retry transport replaces
+// bodies of retried responses without closing them, so waiting for Close could leak.
+type limiter struct {
+	inner  http.RoundTripper
+	client *Client
+}
+
+func (l limiter) RoundTrip(req *http.Request) (*http.Response, error) {
+	h := l.client.hostLimit(req.URL.Host)
+	ctx := req.Context()
+	if h.slots != nil {
+		select {
+		case h.slots <- struct{}{}:
+			defer func() { <-h.slots }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if h.rate != nil {
+		if err := h.rate.Wait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return l.inner.RoundTrip(req)
 }
 
 // Reset drops the shared session, so the next request starts with a fresh ping and
@@ -85,7 +144,7 @@ func (c *Client) session() (*remote.Puller, error) {
 	}
 	opts := []remote.Option{
 		remote.WithAuth(authn.Anonymous), remote.WithUserAgent("tagwatch"),
-		remote.WithTransport(observer{base, c}), remote.WithRetryStatusCodes(retryStatusCodes...),
+		remote.WithTransport(limiter{observer{base, c}, c}), remote.WithRetryStatusCodes(retryStatusCodes...),
 	}
 	p, err := remote.NewPuller(opts...)
 	if err != nil {

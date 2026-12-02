@@ -38,7 +38,8 @@ func run() error {
 	if cfg.DockerSocket != "" {
 		runtime = docker.New(cfg.DockerSocket)
 	}
-	m, err := monitor.New(cfg, &registry.Client{}, runtime)
+	client := &registry.Client{RequestsPerSecond: cfg.RegistryRate, MaxConcurrent: cfg.RegistryConcurrency}
+	m, err := monitor.New(cfg, client, runtime)
 	if err != nil {
 		return err
 	}

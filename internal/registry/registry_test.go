@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -241,5 +242,49 @@ func TestThrottlingBlocksRegistry(t *testing.T) {
 	now = now.Add(121 * time.Second)
 	if _, err := c.Tags(context.Background(), repo); err != nil {
 		t.Fatalf("registry still blocked after Retry-After: %v", err)
+	}
+}
+
+func TestRequestsAreLimitedPerHost(t *testing.T) {
+	var inFlight, peak, heads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "/manifests/") {
+			return
+		}
+		heads.Add(1)
+		n := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+		w.Header().Set("Content-Length", "2")
+		w.Header().Set("Docker-Content-Digest", "sha256:"+strings.Repeat("a", 64))
+	}))
+	defer server.Close()
+	repo, _ := name.NewRepository(strings.TrimPrefix(server.URL, "http://")+"/team/image", name.Insecure)
+	c := &Client{RequestsPerSecond: 40, MaxConcurrent: 2}
+	start := time.Now()
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := c.Digest(context.Background(), repo, "1.0.0"); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if peak.Load() > 2 || heads.Load() != 8 {
+		t.Fatalf("peak=%d heads=%d, want at most 2 concurrent of 8", peak.Load(), heads.Load())
+	}
+	// 9 requests (ping + 8 HEAD) at 40/s with burst 1 need at least 200ms.
+	if elapsed := time.Since(start); elapsed < 180*time.Millisecond {
+		t.Fatalf("requests finished in %v, rate limit not applied", elapsed)
 	}
 }

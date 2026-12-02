@@ -101,8 +101,10 @@ interval: 1h
 timeout: 5m
 state_file: /data/state.json
 history_days: 30
-scan_concurrency: 12
+scan_concurrency: 4
 poll_concurrency: 3
+registry_rate: 10
+registry_concurrency: 8
 docker_socket: ""
 
 repositories:
@@ -125,9 +127,14 @@ fields, and invalid durations are rejected at startup.
   inspection/comparison phase. Docker is inspected once per poll, before the
   repository checks start.
 - `scan_concurrency`: manifest requests per repository at the same time, 1–64,
-  default 12. One request per selected tag is what makes a check expensive.
+  default 4. One request per selected tag is what makes a check expensive.
 - `poll_concurrency`: repositories checked at the same time, 1–16, default 3.
-  Requests in flight are `scan_concurrency * poll_concurrency`.
+  Requests in flight are at most `scan_concurrency * poll_concurrency`, further
+  capped per registry host by `registry_concurrency`.
+- `registry_rate`: requests per second per host, 0–1000, default 10; 0 disables
+  the limit. It is shared by all repositories on the same registry, applies to
+  library retries too, and the token service host is limited separately.
+- `registry_concurrency`: requests awaiting a response per host, 1–64, default 8.
 - `scope`: `all` (default) resolves every selected tag; `pending` carries tags
   already known and at or below the oldest running version forward from the state
   file instead of requesting them. Unknown tags are always requested, and a tag

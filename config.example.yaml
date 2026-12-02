@@ -6,10 +6,14 @@ timeout: 5m
 state_file: /data/state.json
 history_days: 30
 
-# Requests in flight are scan_concurrency * poll_concurrency.
-# Defaults: 12 manifest requests per repository, 3 repositories at a time.
-scan_concurrency: 12
+# Requests in flight are at most scan_concurrency * poll_concurrency.
+# Defaults: 4 manifest requests per repository, 3 repositories at a time.
+scan_concurrency: 4
 poll_concurrency: 3
+# Per registry host, shared by all repositories on it: requests per second
+# (0 = unlimited) and requests awaiting a response.
+registry_rate: 10
+registry_concurrency: 8
 
 # Opt-in only. Leave empty when the Docker socket is unavailable.
 docker_socket: ""

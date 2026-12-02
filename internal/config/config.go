@@ -23,9 +23,13 @@ type Config struct {
 	// ScanConcurrency is the number of manifest requests per repository;
 	// PollConcurrency is the number of repositories checked at the same time.
 	// Total requests in flight are the product of both.
-	ScanConcurrency int          `yaml:"scan_concurrency"`
-	PollConcurrency int          `yaml:"poll_concurrency"`
-	Repositories    []Repository `yaml:"repositories"`
+	ScanConcurrency int `yaml:"scan_concurrency"`
+	PollConcurrency int `yaml:"poll_concurrency"`
+	// RegistryRate (requests per second, 0 = unlimited) and RegistryConcurrency limit
+	// requests per registry host across all repositories on that host.
+	RegistryRate        float64      `yaml:"registry_rate"`
+	RegistryConcurrency int          `yaml:"registry_concurrency"`
+	Repositories        []Repository `yaml:"repositories"`
 }
 
 type Repository struct {
@@ -54,7 +58,7 @@ type compiledFilter struct {
 }
 
 func Load(path string) (Config, error) {
-	c := Config{Listen: ":8080", Interval: "1h", Timeout: "5m", StateFile: "/data/state.json", HistoryDays: 30, ScanConcurrency: 12, PollConcurrency: 3}
+	c := Config{Listen: ":8080", Interval: "1h", Timeout: "5m", StateFile: "/data/state.json", HistoryDays: 30, ScanConcurrency: 4, PollConcurrency: 3, RegistryRate: 10, RegistryConcurrency: 8}
 	f, err := os.Open(path)
 	if err != nil {
 		return c, err
@@ -90,6 +94,12 @@ func (c Config) Validate() error {
 	}
 	if c.PollConcurrency < 1 || c.PollConcurrency > 16 {
 		return fmt.Errorf("poll_concurrency must be between 1 and 16")
+	}
+	if c.RegistryRate < 0 || c.RegistryRate > 1000 {
+		return fmt.Errorf("registry_rate must be between 0 (unlimited) and 1000")
+	}
+	if c.RegistryConcurrency < 1 || c.RegistryConcurrency > 64 {
+		return fmt.Errorf("registry_concurrency must be between 1 and 64")
 	}
 	if len(c.Repositories) == 0 {
 		return fmt.Errorf("configure at least one repository")

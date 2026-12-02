@@ -42,7 +42,7 @@ func TestFilters(t *testing.T) {
 func TestValidateCompilesFiltersForRepeatedMatches(t *testing.T) {
 	c := Config{
 		Listen: ":8080", Interval: "1h", Timeout: "5m", StateFile: "state.json",
-		HistoryDays: 30, ScanConcurrency: 12, PollConcurrency: 3,
+		HistoryDays: 30, ScanConcurrency: 12, PollConcurrency: 3, RegistryConcurrency: 8,
 		Repositories: []Repository{{
 			Image: "alpine", IncludePrereleases: true,
 			Allow: []string{`^v?[0-9]+\.[0-9]+\.[0-9]+(-.*)?$`},
@@ -109,7 +109,7 @@ func TestLoad(t *testing.T) {
 	if c.HistoryDays != 30 || c.Interval != "1h" || c.DockerSocket != "" {
 		t.Fatalf("defaults: %+v", c)
 	}
-	if c.ScanConcurrency != 12 || c.PollConcurrency != 3 {
+	if c.ScanConcurrency != 4 || c.PollConcurrency != 3 || c.RegistryRate != 10 || c.RegistryConcurrency != 8 {
 		t.Fatalf("scan defaults: %+v", c)
 	}
 	save("repositories:\n  - image: alpine\n    scope: pending\nscan_concurrency: 32\npoll_concurrency: 8\n")
@@ -132,6 +132,8 @@ func TestLoad(t *testing.T) {
 		"poll_concurrency: 20\nrepositories:\n  - image: alpine",
 		"repositories:\n  - image: alpine\n    scope: everything",
 		"repositories:\n  - image: alpine\n    stable_after_days: -1",
+		"registry_rate: -1\nrepositories:\n  - image: alpine",
+		"registry_concurrency: 0\nrepositories:\n  - image: alpine",
 		"repositories:\n  - image: alpine\n    stable_batches: 1001",
 	} {
 		save(input)
