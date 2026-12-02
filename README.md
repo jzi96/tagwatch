@@ -226,8 +226,9 @@ reverse proxy for remote access.
 A repository check is all-or-nothing: tag-list, timeout, or individual manifest
 errors retain the last successful snapshot. A manifest request that fails is
 retried twice (250 ms, then 1 s) before the repository check is considered
-failed, so a single transient error no longer discards a complete scan. Other
-repositories may still advance.
+failed, so a single transient error no longer discards a complete scan. Rate
+limits (HTTP 429) are never retried: the check stops and the report shows when
+the registry will be contacted again. Other repositories may still advance.
 A failed state write advances neither the on-disk nor in-memory baseline and
 is prominently reported. An invalid existing state file stops startup rather
 than silently discarding history. Run only one instance per state file/volume.
@@ -268,13 +269,20 @@ credential helpers. A public image must also permit anonymous **tag listing**;
 being able to pull a known tag alone is insufficient. Cloud registry IAM policies
 can prevent listing even for publicly pullable images.
 
-Remote manifests are checked with HEAD where supported, falling back to GET.
+Remote manifests are checked with HEAD where supported, falling back to GET only
+when HEAD itself appears unsupported (for example 404/405 or missing headers), not
+on rate-limit, authentication, or server errors; on Docker Hub a GET counts against
+the pull limit while a HEAD does not.
 All requests of one poll share a registry session: the API ping and the anonymous
 token exchange happen once per repository and poll, not once per request.
 Requests are bounded by timeouts; the registry library retries selected transient
-failures, and each selected tag is retried twice within a repository check.
-Rate-limit and authentication errors are shown in the report and retried
-on the next polling cycle. Registry request quotas still apply; filters reduce
+server failures, and each selected tag is retried twice within a repository check.
+A rate limit (HTTP 429, or 503 with `Retry-After`) is not retried. Instead the whole
+registry host is skipped until its `Retry-After` time (5 minutes if the header is
+missing, at most 24 hours); every repository on that host reports
+"throttling requests; next attempt after …" in the meantime. This pause is kept in
+memory only. Authentication errors are shown in the report and retried on the next
+polling cycle. Registry request quotas still apply; filters reduce
 manifest calls, but listing must discover all tags. `scope: pending` reduces them
 further by trusting the state file for versions that are already running.
 

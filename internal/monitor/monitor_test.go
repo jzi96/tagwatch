@@ -23,6 +23,7 @@ type fakeRegistry struct {
 	tags         map[string]string
 	fail         string
 	flaky        map[string]int
+	throttle     string
 	requests     []string
 	configDigest string
 	platform     v1.Platform
@@ -41,6 +42,9 @@ func (f *fakeRegistry) Digest(ctx context.Context, repo name.Repository, tag str
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, tag)
+	if tag == f.throttle {
+		return "", throttledError{}
+	}
 	if tag == f.fail && (f.flaky == nil || f.flaky[tag] > 0) {
 		if f.flaky != nil {
 			f.flaky[tag]--
@@ -49,6 +53,12 @@ func (f *fakeRegistry) Digest(ctx context.Context, repo name.Repository, tag str
 	}
 	return f.tags[tag], nil
 }
+
+type throttledError struct{}
+
+func (throttledError) Error() string      { return "registry throttled" }
+func (throttledError) RetryAt() time.Time { return time.Time{} }
+
 func (f *fakeRegistry) ConfigDigest(ctx context.Context, repo name.Repository, tag string, p v1.Platform) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -528,5 +538,22 @@ func TestDockerIsInspectedOncePerPoll(t *testing.T) {
 	m.Poll(context.Background())
 	if calls != 1 {
 		t.Fatalf("Docker inspected %d times per poll, want 1", calls)
+	}
+}
+
+func TestThrottledDigestIsNotRetried(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.ScanConcurrency = 1
+	f := &fakeRegistry{tags: map[string]string{"1.0.0": "a"}, throttle: "1.0.0"}
+	m, err := New(cfg, f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	if got := f.requested(); len(got) != 1 {
+		t.Fatalf("requests %v, want a single attempt while throttled", got)
+	}
+	if row := getReport(m).Repositories[0]; !strings.Contains(row.Error, "throttled") {
+		t.Fatalf("throttling not reported: %+v", row)
 	}
 }

@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -342,7 +343,8 @@ func (m *Monitor) scanTargets(selected []string, prev RepositoryState, running [
 }
 
 // digest retries transient registry failures. A tag that keeps failing still aborts the
-// repository scan, so a partial scan never replaces the baseline.
+// repository scan, so a partial scan never replaces the baseline. Throttling is never
+// retried here: more requests would only extend the rate limit.
 func (m *Monitor) digest(ctx context.Context, repo name.Repository, tag string) (string, error) {
 	backoff := []time.Duration{250 * time.Millisecond, time.Second}
 	for attempt := 0; ; attempt++ {
@@ -353,7 +355,7 @@ func (m *Monitor) digest(ctx context.Context, repo name.Repository, tag string) 
 		if err == nil {
 			err = fmt.Errorf("empty manifest digest for %s", tag)
 		}
-		if attempt >= len(backoff) {
+		if attempt >= len(backoff) || throttled(err) {
 			return "", err
 		}
 		select {
@@ -362,6 +364,12 @@ func (m *Monitor) digest(ctx context.Context, repo name.Repository, tag string) 
 		case <-time.After(backoff[attempt]):
 		}
 	}
+}
+
+// throttled matches registry.ThrottledError without importing the registry package.
+func throttled(err error) bool {
+	var t interface{ RetryAt() time.Time }
+	return errors.As(err, &t)
 }
 
 func (m *Monitor) makeReport(s State, now time.Time) Report {

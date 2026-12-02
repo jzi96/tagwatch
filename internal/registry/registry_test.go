@@ -3,12 +3,14 @@ package registry
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -202,5 +204,42 @@ func TestAnonymousBearerExchange(t *testing.T) {
 	tags, err := (&Client{}).Tags(context.Background(), repo)
 	if err != nil || len(tags) != 1 || tokenRequests.Load() == 0 {
 		t.Fatalf("tags=%v err=%v tokens=%d", tags, err, tokenRequests.Load())
+	}
+}
+
+func TestThrottlingBlocksRegistry(t *testing.T) {
+	var requests, manifests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		switch {
+		case r.URL.Path == "/v2/":
+		case strings.HasSuffix(r.URL.Path, "/tags/list"):
+			fmt.Fprint(w, `{"name":"team/image","tags":["1.0.0"]}`)
+		case strings.Contains(r.URL.Path, "/manifests/"):
+			manifests.Add(1)
+			w.Header().Set("Retry-After", "120")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}
+	}))
+	defer server.Close()
+	repo, _ := name.NewRepository(strings.TrimPrefix(server.URL, "http://")+"/team/image", name.Insecure)
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	c := &Client{Now: func() time.Time { return now }}
+
+	_, err := c.Digest(context.Background(), repo, "1.0.0")
+	var throttled *ThrottledError
+	if !errors.As(err, &throttled) || !throttled.Until.Equal(now.Add(120*time.Second)) {
+		t.Fatalf("err=%v, want ThrottledError honoring Retry-After", err)
+	}
+	if manifests.Load() != 1 {
+		t.Fatalf("manifest requests=%d, want one HEAD without retry or GET fallback", manifests.Load())
+	}
+	before := requests.Load()
+	if _, err := c.Tags(context.Background(), repo); !errors.As(err, &throttled) || requests.Load() != before {
+		t.Fatalf("blocked registry contacted: err=%v requests=%d->%d", err, before, requests.Load())
+	}
+	now = now.Add(121 * time.Second)
+	if _, err := c.Tags(context.Background(), repo); err != nil {
+		t.Fatalf("registry still blocked after Retry-After: %v", err)
 	}
 }
