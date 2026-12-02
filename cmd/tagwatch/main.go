@@ -38,7 +38,7 @@ func run() error {
 	if cfg.DockerSocket != "" {
 		runtime = docker.New(cfg.DockerSocket)
 	}
-	m, err := monitor.New(cfg, registry.Client{}, runtime)
+	m, err := monitor.New(cfg, &registry.Client{}, runtime)
 	if err != nil {
 		return err
 	}

@@ -111,6 +111,10 @@ func (m *Monitor) Poll(ctx context.Context) {
 	next := State{Version: 1, Repositories: map[string]*RepositoryState{}}
 	timeout, _ := time.ParseDuration(m.cfg.Timeout)
 	retention := time.Duration(m.cfg.HistoryDays) * 24 * time.Hour
+	// A registry session (ping and tokens) is shared by all requests of one poll.
+	if r, ok := m.registry.(interface{ Reset() }); ok {
+		r.Reset()
+	}
 
 	// One Docker inspection per poll. Its tags also decide which manifests are worth fetching.
 	var containers []docker.Container

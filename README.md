@@ -269,6 +269,8 @@ being able to pull a known tag alone is insufficient. Cloud registry IAM policie
 can prevent listing even for publicly pullable images.
 
 Remote manifests are checked with HEAD where supported, falling back to GET.
+All requests of one poll share a registry session: the API ping and the anonymous
+token exchange happen once per repository and poll, not once per request.
 Requests are bounded by timeouts; the registry library retries selected transient
 failures, and each selected tag is retried twice within a repository check.
 Rate-limit and authentication errors are shown in the report and retried

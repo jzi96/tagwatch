@@ -51,7 +51,7 @@ func TestPaginationAndManifestFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := Client{}
+	c := &Client{}
 	tags, err := c.Tags(context.Background(), repo)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestMultiPlatformConfigDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := Client{}
+	client := &Client{}
 	for _, arch := range []string{"amd64", "arm64"} {
 		got, err := client.ConfigDigest(context.Background(), repo, "1.0.0", v1.Platform{OS: "linux", Architecture: arch})
 		if err != nil || got != configs[arch] {
@@ -122,6 +122,56 @@ func TestMultiPlatformConfigDigest(t *testing.T) {
 	want := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(index)))
 	if err != nil || got != want {
 		t.Fatalf("index digest=%s want=%s error=%v", got, want, err)
+	}
+}
+
+func TestSessionIsSharedUntilReset(t *testing.T) {
+	var pings, tokens, heads atomic.Int32
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/" {
+			pings.Add(1)
+		}
+		switch {
+		case r.URL.Path == "/token":
+			tokens.Add(1)
+			fmt.Fprint(w, `{"token":"public-token","expires_in":300}`)
+			return
+		case r.Header.Get("Authorization") != "Bearer public-token":
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s/token",service="test"`, server.URL))
+			w.WriteHeader(401)
+			return
+		case strings.HasSuffix(r.URL.Path, "/tags/list"):
+			fmt.Fprint(w, `{"name":"team/image","tags":["1.0.0","1.1.0","1.2.0"]}`)
+		case strings.Contains(r.URL.Path, "/manifests/"):
+			heads.Add(1)
+			w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+			w.Header().Set("Content-Length", "2")
+			w.Header().Set("Docker-Content-Digest", "sha256:"+strings.Repeat("a", 64))
+		}
+	}))
+	defer server.Close()
+	repo, _ := name.NewRepository(strings.TrimPrefix(server.URL, "http://")+"/team/image", name.Insecure)
+	c := &Client{}
+	poll := func() {
+		tags, err := c.Tags(context.Background(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tag := range tags {
+			if _, err := c.Digest(context.Background(), repo, tag); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	poll()
+	if pings.Load() != 1 || tokens.Load() != 1 || heads.Load() != 3 {
+		t.Fatalf("pings=%d tokens=%d heads=%d, want one session for 4 calls", pings.Load(), tokens.Load(), heads.Load())
+	}
+	c.Reset()
+	poll()
+	if pings.Load() != 2 || tokens.Load() != 2 {
+		t.Fatalf("pings=%d tokens=%d, want a fresh session after Reset", pings.Load(), tokens.Load())
 	}
 }
 
@@ -149,7 +199,7 @@ func TestAnonymousBearerExchange(t *testing.T) {
 	}))
 	defer server.Close()
 	repo, _ := name.NewRepository(strings.TrimPrefix(server.URL, "http://")+"/team/image", name.Insecure)
-	tags, err := (Client{}).Tags(context.Background(), repo)
+	tags, err := (&Client{}).Tags(context.Background(), repo)
 	if err != nil || len(tags) != 1 || tokenRequests.Load() == 0 {
 		t.Fatalf("tags=%v err=%v tokens=%d", tags, err, tokenRequests.Load())
 	}
