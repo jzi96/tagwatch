@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -33,7 +35,7 @@ func TestUnixSocketInspectByImmutableID(t *testing.T) {
 			}
 			fmt.Fprint(w, `[{"Id":"container","Names":["/mail"],"Image":"stalwartlabs/stalwart:1.2.3","ImageID":"sha256:immutable"}]`)
 		case "/images/sha256:immutable/json":
-			fmt.Fprint(w, `{"Id":"sha256:immutable","Os":"linux","Architecture":"arm64","Variant":"v8"}`)
+			fmt.Fprint(w, `{"Id":"sha256:immutable","Os":"linux","Architecture":"arm64","Variant":"v8","RepoDigests":["stalwartlabs/stalwart@sha256:`+strings.Repeat("a", 64)+`","invalid"]}`)
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 			w.WriteHeader(404)
@@ -47,6 +49,9 @@ func TestUnixSocketInspectByImmutableID(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Name != "mail" || got[0].Tag != "1.2.3" || got[0].Repo != "index.docker.io/stalwartlabs/stalwart" || got[0].Platform.Architecture != "arm64" {
 		t.Fatalf("%+v", got)
+	}
+	if want := []string{"index.docker.io/stalwartlabs/stalwart@sha256:" + strings.Repeat("a", 64)}; !reflect.DeepEqual(got[0].RepoDigests, want) {
+		t.Fatalf("repo digests %v, want %v", got[0].RepoDigests, want)
 	}
 	if len(paths) != 2 {
 		t.Fatalf("unexpected requests: %v", paths)

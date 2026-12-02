@@ -36,6 +36,9 @@ type RepositoryState struct {
 	Seen map[string]time.Time `json:"seen,omitempty"`
 	// Rotation counts successful checks and selects the stable-tag batch to verify.
 	Rotation int `json:"rotation,omitempty"`
+	// ConfigDigests caches "manifest-digest platform" -> config digest for running
+	// containers. The mapping is immutable, so it is never fetched twice.
+	ConfigDigests map[string]string `json:"config_digests,omitempty"`
 }
 
 // partialMaxAge bounds how old a resumed digest may be when it enters a snapshot.

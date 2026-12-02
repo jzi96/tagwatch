@@ -28,6 +28,7 @@ type fakeRegistry struct {
 	requests     []string
 	configDigest string
 	platform     v1.Platform
+	configCalls  int
 }
 
 func (f *fakeRegistry) Tags(ctx context.Context, repo name.Repository) ([]string, error) {
@@ -64,6 +65,7 @@ func (f *fakeRegistry) ConfigDigest(ctx context.Context, repo name.Repository, t
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.platform = p
+	f.configCalls++
 	return f.configDigest, nil
 }
 
@@ -379,6 +381,7 @@ func TestRunningVersionsAndPlatform(t *testing.T) {
 	if !reflect.DeepEqual(f.platform, p) || !strings.Contains(row.Running[0].Status, "matches running") {
 		t.Fatal("wrong platform/content comparison")
 	}
+	f.tags["1.9.0"] = "x2" // A rebuilt tag points to a new manifest.
 	f.configDigest = "sha256:new"
 	m.Poll(context.Background())
 	if !strings.Contains(getReport(m).Repositories[0].Running[0].Status, "different image content") {
@@ -644,5 +647,53 @@ func TestStableTagsAreCheckedInRotatingBatches(t *testing.T) {
 	row := getReport(m).Repositories[0]
 	if row.TagCount != 13 || len(row.History) != 1 || row.History[0].Tag != "2.0.0" {
 		t.Fatalf("rotation changed the snapshot: %+v", row)
+	}
+}
+
+func TestRunningComparisonsAvoidRegistryRequests(t *testing.T) {
+	cfg := testConfig(t)
+	p := v1.Platform{OS: "linux", Architecture: "amd64"}
+	f := &fakeRegistry{tags: map[string]string{"1.0.0": "sha256:index"}, configDigest: "sha256:image"}
+	pulled := docker.Container{Name: "pulled", Repo: "index.docker.io/library/alpine", Tag: "1.0.0", ImageID: "sha256:image", Platform: p,
+		RepoDigests: []string{"index.docker.io/library/alpine@sha256:index"}}
+	rebuilt := docker.Container{Name: "a", Repo: "index.docker.io/library/alpine", Tag: "1.0.0", ImageID: "sha256:image", Platform: p}
+	twin := rebuilt
+	twin.Name = "b"
+
+	// Pulled by the digest the tag points to: no registry request.
+	m, err := New(cfg, f, fakeRuntime{containers: []docker.Container{pulled}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	if f.configCalls != 0 || !getReport(m).Repositories[0].Running[0].ContentMatches {
+		t.Fatalf("calls=%d running=%+v, want a match without registry request", f.configCalls, getReport(m).Repositories[0].Running)
+	}
+
+	// Two containers on one tag/platform share a single lookup, which is then cached,
+	// also across restarts.
+	m, err = New(cfg, f, fakeRuntime{containers: []docker.Container{rebuilt, twin}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	if f.configCalls != 1 {
+		t.Fatalf("calls=%d, want one lookup for two containers", f.configCalls)
+	}
+	m, err = New(cfg, f, fakeRuntime{containers: []docker.Container{rebuilt, twin}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	if f.configCalls != 1 || !getReport(m).Repositories[0].Running[0].ContentMatches {
+		t.Fatalf("calls=%d, want the persisted cache to answer", f.configCalls)
+	}
+
+	// A moved tag misses the cache.
+	f.tags["1.0.0"] = "sha256:index2"
+	f.configDigest = "sha256:image2"
+	m.Poll(context.Background())
+	if f.configCalls != 2 || !strings.Contains(getReport(m).Repositories[0].Running[0].Status, "different image content") {
+		t.Fatalf("calls=%d running=%+v, want a fresh lookup after the tag moved", f.configCalls, getReport(m).Repositories[0].Running)
 	}
 }

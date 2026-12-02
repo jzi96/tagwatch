@@ -203,6 +203,12 @@ containers, or deploys anything.
   with the current tag's config digest for that container's OS/architecture/variant.
   This detects a tag rebuilt while the old image is still running, without confusing
   Docker image IDs with manifest or multi-platform index digests.
+- Registry requests for this comparison are avoided where possible: if the local
+  image's `RepoDigests` contain the digest the tag points to in the current check,
+  it matches without a request. Otherwise the config digest for a (manifest digest,
+  platform) pair is fetched once, stored in the state file, and reused until the tag
+  moves; containers sharing a tag and platform share one lookup per poll. Cached
+  answers are used only when the repository's check succeeded in the same poll.
 - “Matches running image content” means the **platform's image config** matches.
   It does not assert that the top-level multi-platform index is unchanged. Global
   digest history independently records those changes, including changes to other

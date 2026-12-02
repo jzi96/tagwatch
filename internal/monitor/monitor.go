@@ -169,6 +169,13 @@ func (m *Monitor) Poll(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	// Container comparisons run before the write so their config digest cache persists.
+	report := m.makeReport(next, time.Now().UTC())
+	if m.runtime != nil {
+		op, cancel := context.WithTimeout(ctx, timeout)
+		m.addRunning(op, &report, next, containers, dockerErr)
+		cancel()
+	}
 	if err := SaveState(m.cfg.StateFile, next); err != nil {
 		r := m.makeReport(m.state, time.Now().UTC())
 		r.StateError = fmt.Sprintf("Cannot persist results; baseline was not advanced: %v", err)
@@ -177,12 +184,6 @@ func (m *Monitor) Poll(ctx context.Context) {
 		return
 	}
 	m.state = next
-	report := m.makeReport(next, time.Now().UTC())
-	if m.runtime != nil {
-		op, cancel := context.WithTimeout(ctx, timeout)
-		m.addRunning(op, &report, containers, dockerErr)
-		cancel()
-	}
 	m.publish(report)
 }
 
@@ -539,17 +540,56 @@ func newer(tags map[string]string, baseline string, cfg config.Repository) []str
 	return result
 }
 
-func (m *Monitor) addRunning(ctx context.Context, report *Report, containers []docker.Container, err error) {
+// configLookup is one per-poll ConfigDigest result, shared by containers on the same
+// repository, tag, and platform.
+type configLookup struct {
+	digest string
+	err    error
+}
+
+// runningConfig returns the registry config digest for a container's tag and platform
+// with as few registry requests as possible. tagDigest is the tag's manifest/index
+// digest verified by this poll ("" if unknown or stale). cache maps
+// "manifest-digest platform" to config digest: that pair never changes.
+func (m *Monitor) runningConfig(ctx context.Context, repo name.Repository, ctr docker.Container, tagDigest string, cache, used map[string]string, lookups map[string]configLookup) (string, error) {
+	key := tagDigest + " " + ctr.Platform.String()
+	if tagDigest != "" {
+		// The local image was pulled by exactly the digest the tag points to now.
+		for _, d := range ctr.RepoDigests {
+			if d == repo.Name()+"@"+tagDigest {
+				return ctr.ImageID, nil
+			}
+		}
+		if digest, ok := cache[key]; ok {
+			used[key] = digest
+			return digest, nil
+		}
+	}
+	lookupKey := repo.Name() + ":" + ctr.Tag + " " + ctr.Platform.String()
+	got, ok := lookups[lookupKey]
+	if !ok {
+		got.digest, got.err = m.registry.ConfigDigest(ctx, repo, ctr.Tag, ctr.Platform)
+		lookups[lookupKey] = got
+	}
+	if got.err == nil && tagDigest != "" {
+		used[key] = got.digest
+	}
+	return got.digest, got.err
+}
+
+func (m *Monitor) addRunning(ctx context.Context, report *Report, s State, containers []docker.Container, err error) {
 	if err != nil {
 		report.DockerStatus = "Docker inspection failed; running comparisons unavailable: " + err.Error()
 		return
 	}
 	report.DockerStatus = "Docker inspection enabled. Only configured repositories are shown."
+	lookups := map[string]configLookup{}
 	for i := range report.Repositories {
 		row := &report.Repositories[i]
-		rs := m.state.Repositories[row.Canonical]
+		rs := s.Repositories[row.Canonical]
 		cfg := m.cfg.Repositories[i]
 		repo, _ := config.ParseRepository(cfg.Image)
+		used := map[string]string{}
 		for _, ctr := range containers {
 			if ctr.Repo != row.Canonical {
 				continue
@@ -564,7 +604,12 @@ func (m *Monitor) addRunning(ctx context.Context, report *Report, containers []d
 			case ctr.ImageID == "" || ctr.Platform.OS == "" || ctr.Platform.Architecture == "":
 				running.Status = "Local image identity/platform unavailable; digest comparison skipped."
 			default:
-				digest, err := m.registry.ConfigDigest(ctx, repo, ctr.Tag, ctr.Platform)
+				// Tag digests are trusted only after this poll's check of the repository succeeded.
+				tagDigest, cache := "", map[string]string(nil)
+				if rs != nil && rs.Error == "" {
+					tagDigest, cache = rs.Tags[ctr.Tag], rs.ConfigDigests
+				}
+				digest, err := m.runningConfig(ctx, repo, ctr, tagDigest, cache, used, lookups)
 				switch {
 				case err != nil:
 					running.Status = "Cannot compare running image: " + err.Error()
@@ -579,6 +624,10 @@ func (m *Monitor) addRunning(ctx context.Context, report *Report, containers []d
 				}
 			}
 			row.Running = append(row.Running, running)
+		}
+		// Only entries used this poll are kept, which bounds the cache to running images.
+		if rs != nil {
+			rs.ConfigDigests = used
 		}
 		sort.Slice(row.Running, func(i, j int) bool { return row.Running[i].Name < row.Running[j].Name })
 		row.History = pendingChanges(row.History, row.Running)

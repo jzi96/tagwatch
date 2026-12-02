@@ -23,6 +23,9 @@ type Container struct {
 	Tag      string
 	ImageID  string
 	Platform v1.Platform
+	// RepoDigests are the manifest/index digests the local image was pulled by,
+	// normalized to "canonical-repository@sha256:...".
+	RepoDigests []string
 }
 
 type Client struct{ http *http.Client }
@@ -73,6 +76,7 @@ func (c *Client) Running(ctx context.Context) ([]Container, error) {
 		var image struct {
 			ID                        string `json:"Id"`
 			Architecture, Os, Variant string
+			RepoDigests               []string
 		}
 		// Inspect by immutable ID, never by tag (which may now point to a newer local image).
 		if err := c.get(ctx, "/images/"+url.PathEscape(item.ImageID)+"/json", &image); err != nil {
@@ -86,9 +90,16 @@ func (c *Client) Running(ctx context.Context) ([]Container, error) {
 		if t, ok := ref.(name.Tag); ok {
 			tag = t.TagStr()
 		}
+		var digests []string
+		for _, d := range image.RepoDigests {
+			if parsed, err := name.NewDigest(d, name.WeakValidation); err == nil {
+				digests = append(digests, parsed.Context().Name()+"@"+parsed.DigestStr())
+			}
+		}
 		result = append(result, Container{
 			Name: n, Image: item.Image, Repo: ref.Context().Name(), Tag: tag, ImageID: image.ID,
-			Platform: v1.Platform{OS: image.Os, Architecture: image.Architecture, Variant: image.Variant},
+			Platform:    v1.Platform{OS: image.Os, Architecture: image.Architecture, Variant: image.Variant},
+			RepoDigests: digests,
 		})
 	}
 	return result, nil
