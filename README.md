@@ -229,6 +229,10 @@ retried twice (250 ms, then 1 s) before the repository check is considered
 failed, so a single transient error no longer discards a complete scan. Rate
 limits (HTTP 429) are never retried: the check stops and the report shows when
 the registry will be contacted again. Other repositories may still advance.
+Digests resolved by a failed check are kept in the state file (`partial`) and the
+next check resumes from them instead of requesting them again, so a large
+repository can complete across several throttled polls. Resumed digests are at
+most 24 hours old; older partial results are discarded and requested again.
 A failed state write advances neither the on-disk nor in-memory baseline and
 is prominently reported. An invalid existing state file stops startup rather
 than silently discarding history. Run only one instance per state file/volume.

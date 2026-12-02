@@ -27,6 +27,34 @@ type RepositoryState struct {
 	LastSuccess           time.Time         `json:"last_success"`
 	LastAttempt           time.Time         `json:"last_attempt"`
 	Error                 string            `json:"error,omitempty"`
+	// Partial holds digests resolved by failed scans, so the next scan resumes instead
+	// of requesting them again. Every successful scan clears it.
+	Partial      map[string]string `json:"partial,omitempty"`
+	PartialSince time.Time         `json:"partial_since,omitzero"`
+}
+
+// partialMaxAge bounds how old a resumed digest may be when it enters a snapshot.
+const partialMaxAge = 24 * time.Hour
+
+// resumable returns the partial results that are still fresh enough to reuse.
+func (r *RepositoryState) resumable(now time.Time) map[string]string {
+	if len(r.Partial) == 0 || now.Sub(r.PartialSince) > partialMaxAge {
+		return nil
+	}
+	return r.Partial
+}
+
+// KeepPartial stores the digests a failed scan resolved. PartialSince keeps the oldest
+// observation, so resumed digests never exceed partialMaxAge. A scan that resolved
+// nothing (for example a failed tag listing) leaves earlier results untouched.
+func (r *RepositoryState) KeepPartial(partial map[string]string, now time.Time) {
+	if len(partial) == 0 {
+		return
+	}
+	if r.resumable(now) == nil {
+		r.PartialSince = now
+	}
+	r.Partial = partial
 }
 
 type State struct {
@@ -124,6 +152,7 @@ func (r *RepositoryState) Apply(tags map[string]string, now time.Time, retention
 		}
 	}
 	r.Tags, r.History, r.Initialized = tags, history, true
+	r.Partial, r.PartialSince = nil, time.Time{}
 	r.LastSuccess, r.LastAttempt, r.Error = now, now, ""
 }
 

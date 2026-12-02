@@ -557,3 +557,49 @@ func TestThrottledDigestIsNotRetried(t *testing.T) {
 		t.Fatalf("throttling not reported: %+v", row)
 	}
 }
+
+func TestFailedScanResumesFromPartialResults(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.ScanConcurrency = 1
+	f := &fakeRegistry{tags: map[string]string{"1.0.0": "a", "1.1.0": "b", "1.2.0": "c"}, fail: "1.2.0"}
+	m, err := New(cfg, f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	if getReport(m).Repositories[0].Initialized {
+		t.Fatal("failed scan initialized baseline")
+	}
+	resolved := map[string]bool{}
+	for _, tag := range f.requested() {
+		resolved[tag] = tag != "1.2.0"
+	}
+
+	f.fail = ""
+	f.resetRequests()
+	m.Poll(context.Background())
+	got := f.requested()
+	for _, tag := range got {
+		if resolved[tag] {
+			t.Fatalf("requests %v repeat %s, which the failed scan resolved", got, tag)
+		}
+	}
+	if !contains(got, "1.2.0") {
+		t.Fatalf("requests %v, want the failed tag again", got)
+	}
+	rs := m.state.Repositories["index.docker.io/library/alpine"]
+	if !rs.Initialized || len(rs.Tags) != 3 || rs.Partial != nil {
+		t.Fatalf("resumed scan incomplete: %+v", rs)
+	}
+
+	// Partial results older than partialMaxAge are discarded.
+	f.fail = "1.2.0"
+	m.Poll(context.Background())
+	m.state.Repositories["index.docker.io/library/alpine"].PartialSince = time.Now().Add(-partialMaxAge - time.Hour)
+	f.fail = ""
+	f.resetRequests()
+	m.Poll(context.Background())
+	if got := f.requested(); len(got) != 3 {
+		t.Fatalf("requests %v, want a full scan after partial results expired", got)
+	}
+}

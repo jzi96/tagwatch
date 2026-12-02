@@ -148,11 +148,12 @@ func (m *Monitor) Poll(ctx context.Context) {
 			}
 			tags := containerTags(containers, repo.Name())
 			op, cancel := context.WithTimeout(ctx, timeout)
-			result, err := m.snapshot(op, repo, r, rs, tags)
+			result, partial, err := m.snapshot(op, repo, r, rs, tags)
 			cancel()
 			now := time.Now().UTC()
 			if err != nil {
 				rs.LastAttempt, rs.Error = now, err.Error()
+				rs.KeepPartial(partial, now)
 				slog.Warn("repository check failed", "repository", r.Image, "error", err)
 			} else {
 				rs.Apply(result, now, retention)
@@ -222,25 +223,38 @@ func containerTags(containers []docker.Container, repo string) []string {
 	return tags
 }
 
-func (m *Monitor) snapshot(ctx context.Context, repo name.Repository, cfg config.Repository, prev RepositoryState, containerTags []string) (map[string]string, error) {
+// snapshot resolves the digest of every accepted tag. On failure it returns the
+// digests resolved so far (including resumed ones) for the next attempt.
+func (m *Monitor) snapshot(ctx context.Context, repo name.Repository, cfg config.Repository, prev RepositoryState, containerTags []string) (map[string]string, map[string]string, error) {
 	tags, err := m.registry.Tags(ctx, repo)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var selected []string
 	seen := map[string]bool{}
 	for _, tag := range tags {
 		if cfg.Accept(tag) && !seen[tag] {
 			if _, err := name.NewTag(repo.Name()+":"+tag, name.StrictValidation); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			seen[tag] = true
 			selected = append(selected, tag)
 		}
 	}
+	// Resume a failed scan: digests it already resolved are not requested again.
+	resumed := map[string]string{}
+	pending := make([]string, 0, len(selected))
+	carry := prev.resumable(time.Now().UTC())
+	for _, tag := range selected {
+		if digest, ok := carry[tag]; ok && digest != "" {
+			resumed[tag] = digest
+			continue
+		}
+		pending = append(pending, tag)
+	}
 	// Bound registry traffic. All accepted tags are checked by default, so moved version
 	// tags are detected too. A partial failure never replaces a complete baseline.
-	scan, skip := m.scanTargets(selected, prev, containerTags, cfg.Scope)
+	scan, skip := m.scanTargets(pending, prev, containerTags, cfg.Scope)
 	type result struct {
 		tag, digest string
 		err         error
@@ -255,12 +269,13 @@ func (m *Monitor) snapshot(ctx context.Context, repo name.Repository, cfg config
 		go func() {
 			defer wg.Done()
 			for tag := range jobs {
-				digest, err := m.digest(op, repo, tag)
-				select {
-				case results <- result{tag, digest, err}:
-				case <-op.Done():
+				// After the first failure no new request is started.
+				if op.Err() != nil {
 					return
 				}
+				digest, err := m.digest(op, repo, tag)
+				// The collector drains results until close, so this send cannot block forever.
+				results <- result{tag, digest, err}
 			}
 		}()
 	}
@@ -275,9 +290,11 @@ func (m *Monitor) snapshot(ctx context.Context, repo name.Repository, cfg config
 		}
 	}()
 	go func() { wg.Wait(); close(results) }()
-	snapshot := make(map[string]string, len(selected))
-	for tag, digest := range skip {
-		snapshot[tag] = digest
+	// fetched collects only digests resolved from the registry (now or by a resumed
+	// scan); digests carried from the baseline are not partial progress.
+	fetched := make(map[string]string, len(scan)+len(resumed))
+	for tag, digest := range resumed {
+		fetched[tag] = digest
 	}
 	var snapshotErr error
 	for got := range results {
@@ -288,15 +305,22 @@ func (m *Monitor) snapshot(ctx context.Context, repo name.Repository, cfg config
 			}
 			continue
 		}
-		snapshot[got.tag] = got.digest
+		fetched[got.tag] = got.digest
+	}
+	if snapshotErr == nil {
+		snapshotErr = ctx.Err()
 	}
 	if snapshotErr != nil {
-		return nil, snapshotErr
+		return nil, fetched, snapshotErr
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	snapshot := make(map[string]string, len(selected))
+	for tag, digest := range skip {
+		snapshot[tag] = digest
 	}
-	return snapshot, nil
+	for tag, digest := range fetched {
+		snapshot[tag] = digest
+	}
+	return snapshot, nil, nil
 }
 
 // scanTargets splits accepted tags into tags that need a manifest request and tags whose
