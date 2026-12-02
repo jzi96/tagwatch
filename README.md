@@ -112,6 +112,8 @@ repositories:
     allow: []
     deny: ['(?i)(nightly|pr[-_])']
     # baseline: "v0.11.0"
+    # stable_after_days: 14
+    # stable_batches: 10
 ```
 
 Repository names must not contain a tag, digest, or URL scheme. Hosts with ports
@@ -131,6 +133,16 @@ fields, and invalid durations are rejected at startup.
   file instead of requesting them. Unknown tags are always requested, and a tag
   equal to a running tag is still requested because its content must be compared.
   `pending` needs the Docker socket; without running containers nothing is skipped.
+- `stable_after_days`: 0 (default) disables. Otherwise full SemVer tags first
+  observed at least this many days ago are treated as unlikely to change: each poll
+  requests only one of `stable_batches` rotating groups of them and carries the known
+  digest forward for the rest. Every stable tag is still checked once every
+  `stable_batches` polls, so a rebuilt old tag is detected with that delay. New,
+  recent, non-SemVer, and running tags are requested on every poll. First-observation
+  times are kept in the state file; existing tags count from the first check after
+  upgrading.
+- `stable_batches`: 1–1000, default 10. With `interval: 1h`, 10 batches check each
+  stable tag about every 10 hours and reduce its manifest requests by 90%.
 - `history_days`: 1–3650. History does not disappear on the next unchanged poll.
 - `allow` / `deny`: Go regular expressions (RE2), matched against the complete
   original tag string, but **not implicitly anchored**. Use `^` and `$` for exact

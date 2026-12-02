@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -601,5 +602,47 @@ func TestFailedScanResumesFromPartialResults(t *testing.T) {
 	m.Poll(context.Background())
 	if got := f.requested(); len(got) != 3 {
 		t.Fatalf("requests %v, want a full scan after partial results expired", got)
+	}
+}
+
+func TestStableTagsAreCheckedInRotatingBatches(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Repositories[0].StableAfterDays = 7
+	cfg.Repositories[0].StableBatches = 3
+	f := &fakeRegistry{tags: map[string]string{}}
+	for i := 0; i < 12; i++ {
+		f.tags[fmt.Sprintf("1.%d.0", i)] = "a"
+	}
+	m, err := New(cfg, f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	rs := m.state.Repositories["index.docker.io/library/alpine"]
+	for tag := range rs.Seen {
+		rs.Seen[tag] = time.Now().Add(-8 * 24 * time.Hour)
+	}
+
+	// Over one full rotation every stable tag is checked exactly once.
+	f.tags["2.0.0"] = "b"
+	counts := map[string]int{}
+	for i := 0; i < 3; i++ {
+		f.resetRequests()
+		m.Poll(context.Background())
+		for _, tag := range f.requested() {
+			counts[tag]++
+		}
+	}
+	for i := 0; i < 12; i++ {
+		if tag := fmt.Sprintf("1.%d.0", i); counts[tag] != 1 {
+			t.Fatalf("stable tag %s checked %d times in one rotation: %v", tag, counts[tag], counts)
+		}
+	}
+	if counts["2.0.0"] != 3 {
+		t.Fatalf("recent tag checked %d times, want every poll", counts["2.0.0"])
+	}
+	row := getReport(m).Repositories[0]
+	if row.TagCount != 13 || len(row.History) != 1 || row.History[0].Tag != "2.0.0" {
+		t.Fatalf("rotation changed the snapshot: %+v", row)
 	}
 }

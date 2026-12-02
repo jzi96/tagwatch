@@ -131,6 +131,8 @@ func TestLoad(t *testing.T) {
 		"poll_concurrency: 0\nrepositories:\n  - image: alpine",
 		"poll_concurrency: 20\nrepositories:\n  - image: alpine",
 		"repositories:\n  - image: alpine\n    scope: everything",
+		"repositories:\n  - image: alpine\n    stable_after_days: -1",
+		"repositories:\n  - image: alpine\n    stable_batches: 1001",
 	} {
 		save(input)
 		if _, err := Load(path); err == nil {

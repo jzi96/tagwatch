@@ -31,6 +31,11 @@ type RepositoryState struct {
 	// of requesting them again. Every successful scan clears it.
 	Partial      map[string]string `json:"partial,omitempty"`
 	PartialSince time.Time         `json:"partial_since,omitzero"`
+	// Seen is the first observation time per current tag; tags from states written
+	// before it existed count as first seen at their next successful check.
+	Seen map[string]time.Time `json:"seen,omitempty"`
+	// Rotation counts successful checks and selects the stable-tag batch to verify.
+	Rotation int `json:"rotation,omitempty"`
 }
 
 // partialMaxAge bounds how old a resumed digest may be when it enters a snapshot.
@@ -151,6 +156,16 @@ func (r *RepositoryState) Apply(tags map[string]string, now time.Time, retention
 			}
 		}
 	}
+	seen := make(map[string]time.Time, len(tags))
+	for tag := range tags {
+		if first, ok := r.Seen[tag]; ok {
+			seen[tag] = first
+		} else {
+			seen[tag] = now
+		}
+	}
+	r.Seen = seen
+	r.Rotation++
 	r.Tags, r.History, r.Initialized = tags, history, true
 	r.Partial, r.PartialSince = nil, time.Time{}
 	r.LastSuccess, r.LastAttempt, r.Error = now, now, ""

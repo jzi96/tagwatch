@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"sort"
 	"sync"
@@ -242,9 +243,10 @@ func (m *Monitor) snapshot(ctx context.Context, repo name.Repository, cfg config
 		}
 	}
 	// Resume a failed scan: digests it already resolved are not requested again.
+	now := time.Now().UTC()
 	resumed := map[string]string{}
 	pending := make([]string, 0, len(selected))
-	carry := prev.resumable(time.Now().UTC())
+	carry := prev.resumable(now)
 	for _, tag := range selected {
 		if digest, ok := carry[tag]; ok && digest != "" {
 			resumed[tag] = digest
@@ -255,6 +257,7 @@ func (m *Monitor) snapshot(ctx context.Context, repo name.Repository, cfg config
 	// Bound registry traffic. All accepted tags are checked by default, so moved version
 	// tags are detected too. A partial failure never replaces a complete baseline.
 	scan, skip := m.scanTargets(pending, prev, containerTags, cfg.Scope)
+	scan, skip = stableTargets(scan, skip, prev, containerTags, cfg, now)
 	type result struct {
 		tag, digest string
 		err         error
@@ -364,6 +367,46 @@ func (m *Monitor) scanTargets(selected []string, prev RepositoryState, running [
 		kept = append(kept, tag)
 	}
 	return kept, skip
+}
+
+// stableTargets carries forward the known digest of full SemVer tags that were first
+// observed at least StableAfterDays ago, except for one rotating batch per poll. Unknown,
+// recent, non-SemVer, and running tags are always requested.
+func stableTargets(scan []string, skip map[string]string, prev RepositoryState, running []string, cfg config.Repository, now time.Time) ([]string, map[string]string) {
+	if cfg.StableAfterDays <= 0 || !prev.Initialized {
+		return scan, skip
+	}
+	batches := cfg.StableBatches
+	if batches < 1 {
+		batches = 10
+	}
+	slot := uint32(prev.Rotation % batches)
+	stableAfter := time.Duration(cfg.StableAfterDays) * 24 * time.Hour
+	live := map[string]bool{}
+	for _, tag := range running {
+		live[tag] = true
+	}
+	kept := make([]string, 0, len(scan))
+	for _, tag := range scan {
+		digest, known := prev.Tags[tag]
+		first, seen := prev.Seen[tag]
+		if live[tag] || config.Version(tag) == nil || !known || digest == "" || !seen || now.Sub(first) < stableAfter || batch(tag, batches) == slot {
+			kept = append(kept, tag)
+			continue
+		}
+		if skip == nil {
+			skip = map[string]string{}
+		}
+		skip[tag] = digest
+	}
+	return kept, skip
+}
+
+// batch assigns a tag to a stable rotation group, independent of listing order.
+func batch(tag string, batches int) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(tag))
+	return h.Sum32() % uint32(batches)
 }
 
 // digest retries transient registry failures. A tag that keeps failing still aborts the

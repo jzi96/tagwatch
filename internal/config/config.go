@@ -41,6 +41,11 @@ type Repository struct {
 	// "all" (default) checks every accepted tag, "pending" checks only tags that
 	// could still appear as a pending change.
 	Scope string `yaml:"scope"`
+	// StableAfterDays (0 = off) treats full SemVer tags first observed at least this
+	// many days ago as unlikely to change: each poll checks only one of StableBatches
+	// rotating groups of them, so every such tag is still checked every StableBatches polls.
+	StableAfterDays int `yaml:"stable_after_days"`
+	StableBatches   int `yaml:"stable_batches"`
 }
 
 type compiledFilter struct {
@@ -102,6 +107,12 @@ func (c Config) Validate() error {
 		seen[repo.Name()] = true
 		if r.Scope != "" && r.Scope != "all" && r.Scope != "pending" {
 			return fmt.Errorf("%s: scope must be all or pending", r.Image)
+		}
+		if r.StableAfterDays < 0 || r.StableAfterDays > 3650 {
+			return fmt.Errorf("%s: stable_after_days must be between 0 and 3650", r.Image)
+		}
+		if r.StableBatches < 0 || r.StableBatches > 1000 {
+			return fmt.Errorf("%s: stable_batches must be between 1 and 1000", r.Image)
 		}
 		if err := r.compileFilters(); err != nil {
 			return fmt.Errorf("%s: invalid filter: %w", r.Image, err)

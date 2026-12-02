@@ -31,6 +31,10 @@ repositories:
     # Optional with Docker enabled: skip manifest requests for tags that cannot
     # produce a pending change. Default is all, which also detects rebuilt tags.
     # scope: pending
+    # Optional: full SemVer tags first seen more than 14 days ago are checked in
+    # 10 rotating batches (one batch per poll) instead of on every poll.
+    # stable_after_days: 14
+    # stable_batches: 10
 
   # Additional examples (only publicly readable repositories are supported):
   # - image: mcr.microsoft.com/dotnet/runtime
