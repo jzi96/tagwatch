@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
+
 	"tagwatch/internal/config"
 	"tagwatch/internal/docker"
 	"tagwatch/internal/monitor"
@@ -39,6 +41,9 @@ func run() error {
 		runtime = docker.New(cfg.DockerSocket)
 	}
 	client := &registry.Client{RequestsPerSecond: cfg.RegistryRate, MaxConcurrent: cfg.RegistryConcurrency}
+	if cfg.RegistryAuth == "keychain" {
+		client.Keychain = authn.DefaultKeychain
+	}
 	m, err := monitor.New(cfg, client, runtime)
 	if err != nil {
 		return err

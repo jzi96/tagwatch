@@ -109,7 +109,7 @@ func TestLoad(t *testing.T) {
 	if c.HistoryDays != 30 || c.Interval != "1h" || c.DockerSocket != "" {
 		t.Fatalf("defaults: %+v", c)
 	}
-	if c.ScanConcurrency != 4 || c.PollConcurrency != 3 || c.RegistryRate != 10 || c.RegistryConcurrency != 8 {
+	if c.ScanConcurrency != 4 || c.PollConcurrency != 3 || c.RegistryRate != 10 || c.RegistryConcurrency != 8 || c.RegistryAuth != "anonymous" {
 		t.Fatalf("scan defaults: %+v", c)
 	}
 	save("repositories:\n  - image: alpine\n    scope: pending\nscan_concurrency: 32\npoll_concurrency: 8\n")
@@ -134,6 +134,7 @@ func TestLoad(t *testing.T) {
 		"repositories:\n  - image: alpine\n    stable_after_days: -1",
 		"registry_rate: -1\nrepositories:\n  - image: alpine",
 		"registry_concurrency: 0\nrepositories:\n  - image: alpine",
+		"registry_auth: basic\nrepositories:\n  - image: alpine",
 		"repositories:\n  - image: alpine\n    stable_batches: 1001",
 	} {
 		save(input)

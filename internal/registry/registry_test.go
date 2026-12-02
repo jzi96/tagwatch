@@ -3,16 +3,20 @@ package registry
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 )
@@ -286,5 +290,45 @@ func TestRequestsAreLimitedPerHost(t *testing.T) {
 	// 9 requests (ping + 8 HEAD) at 40/s with burst 1 need at least 200ms.
 	if elapsed := time.Since(start); elapsed < 180*time.Millisecond {
 		t.Fatalf("requests finished in %v, rate limit not applied", elapsed)
+	}
+}
+
+func TestKeychainCredentialsAreSentToTokenService(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			if user, pass, ok := r.BasicAuth(); !ok || user != "robot" || pass != "secret" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprint(w, `{"token":"private-token","expires_in":300}`)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer private-token" {
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s/token",service="test"`, server.URL))
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/v2/" {
+			return
+		}
+		fmt.Fprint(w, `{"name":"team/image","tags":["1.0.0"]}`)
+	}))
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "http://")
+	dir := t.TempDir()
+	credentials := base64.StdEncoding.EncodeToString([]byte("robot:secret"))
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(fmt.Sprintf(`{"auths":{%q:{"auth":%q}}}`, host, credentials)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONFIG", dir)
+	repo, _ := name.NewRepository(host+"/team/image", name.Insecure)
+
+	if _, err := (&Client{}).Tags(context.Background(), repo); err == nil {
+		t.Fatal("anonymous client used stored credentials")
+	}
+	tags, err := (&Client{Keychain: authn.DefaultKeychain}).Tags(context.Background(), repo)
+	if err != nil || len(tags) != 1 {
+		t.Fatalf("tags=%v err=%v", tags, err)
 	}
 }

@@ -27,9 +27,12 @@ type Config struct {
 	PollConcurrency int `yaml:"poll_concurrency"`
 	// RegistryRate (requests per second, 0 = unlimited) and RegistryConcurrency limit
 	// requests per registry host across all repositories on that host.
-	RegistryRate        float64      `yaml:"registry_rate"`
-	RegistryConcurrency int          `yaml:"registry_concurrency"`
-	Repositories        []Repository `yaml:"repositories"`
+	RegistryRate        float64 `yaml:"registry_rate"`
+	RegistryConcurrency int     `yaml:"registry_concurrency"`
+	// RegistryAuth is "anonymous" (default) or "keychain": Docker config.json and
+	// credential helpers, located through DOCKER_CONFIG or ~/.docker.
+	RegistryAuth string       `yaml:"registry_auth"`
+	Repositories []Repository `yaml:"repositories"`
 }
 
 type Repository struct {
@@ -58,7 +61,7 @@ type compiledFilter struct {
 }
 
 func Load(path string) (Config, error) {
-	c := Config{Listen: ":8080", Interval: "1h", Timeout: "5m", StateFile: "/data/state.json", HistoryDays: 30, ScanConcurrency: 4, PollConcurrency: 3, RegistryRate: 10, RegistryConcurrency: 8}
+	c := Config{Listen: ":8080", Interval: "1h", Timeout: "5m", StateFile: "/data/state.json", HistoryDays: 30, ScanConcurrency: 4, PollConcurrency: 3, RegistryRate: 10, RegistryConcurrency: 8, RegistryAuth: "anonymous"}
 	f, err := os.Open(path)
 	if err != nil {
 		return c, err
@@ -100,6 +103,9 @@ func (c Config) Validate() error {
 	}
 	if c.RegistryConcurrency < 1 || c.RegistryConcurrency > 64 {
 		return fmt.Errorf("registry_concurrency must be between 1 and 64")
+	}
+	if c.RegistryAuth != "" && c.RegistryAuth != "anonymous" && c.RegistryAuth != "keychain" {
+		return fmt.Errorf("registry_auth must be anonymous or keychain")
 	}
 	if len(c.Repositories) == 0 {
 		return fmt.Errorf("configure at least one repository")

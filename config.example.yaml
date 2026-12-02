@@ -14,6 +14,9 @@ poll_concurrency: 3
 # (0 = unlimited) and requests awaiting a response.
 registry_rate: 10
 registry_concurrency: 8
+# anonymous (default) or keychain: use Docker config.json credentials (DOCKER_CONFIG
+# or ~/.docker) for hosts listed there, e.g. for higher Docker Hub limits.
+registry_auth: anonymous
 
 # Opt-in only. Leave empty when the Docker socket is unavailable.
 docker_socket: ""

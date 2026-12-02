@@ -105,6 +105,7 @@ scan_concurrency: 4
 poll_concurrency: 3
 registry_rate: 10
 registry_concurrency: 8
+registry_auth: anonymous
 docker_socket: ""
 
 repositories:
@@ -135,6 +136,8 @@ fields, and invalid durations are rejected at startup.
   the limit. It is shared by all repositories on the same registry, applies to
   library retries too, and the token service host is limited separately.
 - `registry_concurrency`: requests awaiting a response per host, 1–64, default 8.
+- `registry_auth`: `anonymous` (default) or `keychain`. See
+  [Public registries and quotas](#public-registries-and-quotas).
 - `scope`: `all` (default) resolves every selected tag; `pending` carries tags
   already known and at or below the oldest running version forward from the state
   file instead of requesting them. Unknown tags are always requested, and a tag
@@ -292,17 +295,31 @@ References: [OCI tag listing](https://github.com/opencontainers/distribution-spe
 
 ### Public registries and quotas
 
-This version deliberately uses anonymous access, including anonymous bearer-token
-exchange where required. It does not load Docker credentials, cloud SDKs, or
-credential helpers. A public image must also permit anonymous **tag listing**;
-being able to pull a known tag alone is insufficient. Cloud registry IAM policies
-can prevent listing even for publicly pullable images.
+By default tagwatch uses anonymous access, including anonymous bearer-token
+exchange where required, and loads no credentials. A public image must then permit
+anonymous **tag listing**; being able to pull a known tag alone is insufficient.
+Cloud registry IAM policies can prevent listing even for publicly pullable images.
+
+With `registry_auth: keychain`, credentials are read from a Docker `config.json`
+(located through `DOCKER_CONFIG`, otherwise `~/.docker`), including credential
+helpers named there; hosts without an entry stay anonymous. Logged-in requests
+usually get higher quotas (for example Docker Hub pull limits) and can list
+private repositories. Use a read-only token. In the container, mount only a
+dedicated file and point `DOCKER_CONFIG` at its directory:
+
+```sh
+  -e DOCKER_CONFIG=/etc/tagwatch/docker \
+  -v "$PWD/docker-config.json:/etc/tagwatch/docker/config.json:ro" \
+```
+
+The image contains no credential helpers, so there only inline `auths` entries
+work. Credentials are never written to the state file or report.
 
 Remote manifests are checked with HEAD where supported, falling back to GET only
 when HEAD itself appears unsupported (for example 404/405 or missing headers), not
 on rate-limit, authentication, or server errors; on Docker Hub a GET counts against
 the pull limit while a HEAD does not.
-All requests of one poll share a registry session: the API ping and the anonymous
+All requests of one poll share a registry session: the API ping and the bearer
 token exchange happen once per repository and poll, not once per request.
 Requests are bounded by timeouts; the registry library retries selected transient
 server failures, and each selected tag is retried twice within a repository check.

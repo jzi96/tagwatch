@@ -1,4 +1,5 @@
 // Package registry uses the standard OCI/Docker Distribution API, not vendor APIs.
+// Access is anonymous unless a Keychain is configured.
 package registry
 
 import (
@@ -57,6 +58,9 @@ func (e *ThrottledError) RetryAt() time.Time { return e.Until }
 type Client struct {
 	// Transport overrides the base HTTP transport, mainly for tests.
 	Transport http.RoundTripper
+	// Keychain supplies registry credentials; nil means anonymous access. Registries
+	// without stored credentials are accessed anonymously either way.
+	Keychain authn.Keychain
 	// Now overrides the clock, mainly for tests.
 	Now func() time.Time
 	// RequestsPerSecond and MaxConcurrent limit HTTP requests per host (registry and
@@ -142,8 +146,12 @@ func (c *Client) session() (*remote.Puller, error) {
 	if base == nil {
 		base = remote.DefaultTransport
 	}
+	auth := remote.WithAuth(authn.Anonymous)
+	if c.Keychain != nil {
+		auth = remote.WithAuthFromKeychain(c.Keychain)
+	}
 	opts := []remote.Option{
-		remote.WithAuth(authn.Anonymous), remote.WithUserAgent("tagwatch"),
+		auth, remote.WithUserAgent("tagwatch"),
 		remote.WithTransport(limiter{observer{base, c}, c}), remote.WithRetryStatusCodes(retryStatusCodes...),
 	}
 	p, err := remote.NewPuller(opts...)
@@ -290,7 +298,7 @@ func (c *Client) Tags(ctx context.Context, repo name.Repository) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	// remote.List follows paginated tag lists and performs anonymous bearer-token exchange.
+	// remote.List follows paginated tag lists and performs the bearer-token exchange.
 	tags, err := remote.List(repo, opts...)
 	return tags, c.classify(repo, err)
 }
