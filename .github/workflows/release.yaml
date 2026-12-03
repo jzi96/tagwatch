@@ -36,14 +36,17 @@ jobs:
       CHECKOUT_REF: ${{ inputs.ref || github.ref }}
     steps:
       - name: Checkout repository
-        run: |
-          git init
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git"
-          git fetch --depth 1 origin "$CHECKOUT_REF"
-          git checkout FETCH_HEAD
+        uses: actions/checkout@v4
 
-      - name: Run Go checks and tests
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check Go version & run tests
         run: |
+          go version
           test -z "$(gofmt -l cmd internal)"
           go vet ./...
           go test -race ./...
