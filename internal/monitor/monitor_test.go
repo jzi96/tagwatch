@@ -418,6 +418,60 @@ func TestNewerAndConfiguredBaseline(t *testing.T) {
 	}
 }
 
+func TestUpdateSummary(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Repositories[0].Baseline = "v1.9.0"
+	f := &fakeRegistry{tags: map[string]string{"v1.9.0": "a", "1.10.0": "b", "2.0.0": "c", "2.0.0-rc.1": "d"}}
+	m, err := New(cfg, f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	report := getReport(m)
+	if len(report.Summaries) != 1 {
+		t.Fatalf("%+v", report.Summaries)
+	}
+	s := report.Summaries[0]
+	if s.Image != "alpine" || s.Latest != "2.0.0" || s.Count != 2 {
+		t.Fatalf("%+v", s)
+	}
+	if s.Anchor != "repo-index-docker-io-library-alpine" || report.Repositories[0].Anchor != s.Anchor {
+		t.Fatalf("summary anchor %q does not match section anchor %q", s.Anchor, report.Repositories[0].Anchor)
+	}
+}
+
+func TestUpdateSummaryFromRunningUpdates(t *testing.T) {
+	cfg := testConfig(t) // No baseline: only the running container can produce updates.
+	p := v1.Platform{OS: "linux", Architecture: "amd64"}
+	f := &fakeRegistry{tags: map[string]string{"1.9.0": "x", "1.10.0": "y", "2.0.0": "z"}, configDigest: "sha256:old"}
+	rt := fakeRuntime{containers: []docker.Container{
+		{Name: "app", Image: "alpine:1.9.0", Repo: "index.docker.io/library/alpine", Tag: "1.9.0", ImageID: "sha256:old", Platform: p},
+	}}
+	m, err := New(cfg, f, rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	report := getReport(m)
+	if len(report.Summaries) != 1 || report.Summaries[0].Latest != "2.0.0" || report.Summaries[0].Count != 2 {
+		t.Fatalf("%+v", report.Summaries)
+	}
+}
+
+func TestUpdateSummaryOmitsImagesWithoutUpdates(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Repositories[0].Baseline = "2.0.0"
+	f := &fakeRegistry{tags: map[string]string{"1.9.0": "a", "2.0.0": "b"}}
+	m, err := New(cfg, f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Poll(context.Background())
+	if report := getReport(m); len(report.Summaries) != 0 {
+		t.Fatalf("%+v", report.Summaries)
+	}
+}
+
 func TestViewDuringPolling(t *testing.T) {
 	cfg := testConfig(t)
 	m, err := New(cfg, &fakeRegistry{tags: map[string]string{"1.0.0": "a"}}, nil)

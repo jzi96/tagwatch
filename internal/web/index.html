@@ -44,6 +44,12 @@ dd span { color:var(--muted); font-size:.8rem; font-weight:400; letter-spacing:0
 .section-heading { justify-content:space-between; margin:2rem 0 .85rem; }
 .section-heading h2 { font-family:inherit; }
 .meta, footer { color:var(--muted); font-size:.8rem; }
+.update-list { list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:1rem; background:var(--surface); box-shadow:var(--shadow); overflow:hidden; }
+.update-list li { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem 1.5rem; padding:.9rem 1.5rem; }
+.update-list li + li { border-top:1px solid var(--line); }
+.update-list code { font-weight:650; }
+.u-latest { color:var(--muted); font-size:.85rem; }
+.update-link { margin-left:auto; font-size:.85rem; font-weight:650; white-space:nowrap; }
 .repository { margin-bottom:1.25rem; border:1px solid var(--line); border-radius:1rem; background:var(--surface); box-shadow:var(--shadow); }
 .repo-header { padding:1.25rem 1.5rem; border-bottom:1px solid var(--line); }
 .heading { justify-content:space-between; align-items:flex-start; }
@@ -132,9 +138,26 @@ footer p + p { margin-top:.4rem; }
 <p>{{.DockerStatus}}</p>
 </div>
 {{if .StateError}}<p class="error report-error" role="alert">{{.StateError}}</p>{{end}}
+{{if .Repositories}}
+<section aria-label="Available updates">
+<div class="section-heading"><h2>Latest updates</h2><span class="meta">Newest version per image with updates</span></div>
+{{if .Summaries}}
+<ul class="update-list">
+{{range .Summaries}}
+<li>
+<code>{{.Image}}</code>
+<span class="u-latest">Latest: <code>{{.Latest}}</code></span>
+<span class="badge">{{.Count}} newer version{{if ne .Count 1}}s{{end}}</span>
+<a class="update-link" href="#{{.Anchor}}">Details <span aria-hidden="true">→</span></a>
+</li>
+{{end}}
+</ul>
+{{else}}<p class="empty">No newer versions found for the configured images.</p>{{end}}
+</section>
+{{end}}
 <div class="section-heading"><h2>Repositories</h2><span class="meta">Registry checks &amp; running images</span></div>
 {{range .Repositories}}
-<section class="repository" aria-label="{{.Image}}">
+<section class="repository" id="{{.Anchor}}" aria-label="{{.Image}}">
 <header class="repo-header">
 <div class="heading">
 <h2><code>{{.Image}}</code></h2>

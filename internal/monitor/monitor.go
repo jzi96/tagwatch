@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +41,7 @@ type RunningReport struct {
 type RepositoryReport struct {
 	Image       string
 	Canonical   string
+	Anchor      string
 	LastSuccess time.Time
 	LastAttempt time.Time
 	Initialized bool
@@ -51,12 +53,22 @@ type RepositoryReport struct {
 	Updates     []string
 }
 
+// RepoSummary is one row of the page-top summary: an image with newer versions
+// available and the newest of them.
+type RepoSummary struct {
+	Image  string
+	Anchor string
+	Latest string
+	Count  int
+}
+
 type Report struct {
 	Generated    time.Time
 	HistoryDays  int
 	Interval     string
 	DockerStatus string
 	StateError   string
+	Summaries    []RepoSummary
 	Repositories []RepositoryReport
 }
 
@@ -76,6 +88,7 @@ func New(cfg config.Config, registry Registry, runtime Runtime) (*Monitor, error
 	}
 	m := &Monitor{cfg: cfg, registry: registry, runtime: runtime, state: s}
 	m.report = m.makeReport(s, time.Now().UTC())
+	summarizeUpdates(&m.report)
 	if runtime != nil {
 		m.report.DockerStatus = "Docker inspection pending."
 	}
@@ -176,8 +189,10 @@ func (m *Monitor) Poll(ctx context.Context) {
 		m.addRunning(op, &report, next, containers, dockerErr)
 		cancel()
 	}
+	summarizeUpdates(&report)
 	if err := SaveState(m.cfg.StateFile, next); err != nil {
 		r := m.makeReport(m.state, time.Now().UTC())
+		summarizeUpdates(&r)
 		r.StateError = fmt.Sprintf("Cannot persist results; baseline was not advanced: %v", err)
 		m.publish(r)
 		slog.Error("state write failed", "error", err)
@@ -444,7 +459,7 @@ func (m *Monitor) makeReport(s State, now time.Time) Report {
 	r := Report{Generated: now, HistoryDays: m.cfg.HistoryDays, Interval: m.cfg.Interval, DockerStatus: "Docker inspection disabled."}
 	for _, cfg := range m.cfg.Repositories {
 		repo, _ := config.ParseRepository(cfg.Image)
-		row := RepositoryReport{Image: cfg.Image, Canonical: repo.Name(), Baseline: cfg.Baseline}
+		row := RepositoryReport{Image: cfg.Image, Canonical: repo.Name(), Anchor: anchor(repo.Name()), Baseline: cfg.Baseline}
 		if rs := s.Repositories[repo.Name()]; rs != nil {
 			row.LastSuccess, row.LastAttempt = rs.LastSuccess, rs.LastAttempt
 			row.Initialized, row.Error, row.TagCount = rs.Initialized, rs.Error, len(rs.Tags)
@@ -538,6 +553,59 @@ func newer(tags map[string]string, baseline string, cfg config.Repository) []str
 	}
 	sort.Slice(result, func(i, j int) bool { return config.CompareTags(result[i], result[j]) > 0 })
 	return result
+}
+
+// anchor builds a page anchor for a repository section from its canonical name.
+func anchor(canonical string) string {
+	var b strings.Builder
+	b.WriteString("repo-")
+	dash := false
+	for _, r := range strings.ToLower(canonical) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			dash = false
+		default:
+			if !dash && b.Len() > len("repo-") {
+				b.WriteByte('-')
+				dash = true
+			}
+		}
+	}
+	return b.String()
+}
+
+// summarizeUpdates fills Report.Summaries with the newest available version per
+// repository that has updates, combining configured-baseline updates with the
+// updates found for running containers.
+func summarizeUpdates(report *Report) {
+	for i := range report.Repositories {
+		row := &report.Repositories[i]
+		seen := map[string]bool{}
+		var candidates []string
+		add := func(tags []string) {
+			for _, tag := range tags {
+				if !seen[tag] {
+					seen[tag] = true
+					candidates = append(candidates, tag)
+				}
+			}
+		}
+		add(row.Updates)
+		for _, ctr := range row.Running {
+			add(ctr.Updates)
+		}
+		if len(candidates) == 0 {
+			continue
+		}
+		latest := candidates[0]
+		for _, tag := range candidates[1:] {
+			if config.CompareTags(tag, latest) > 0 {
+				latest = tag
+			}
+		}
+		report.Summaries = append(report.Summaries, RepoSummary{Image: row.Image, Anchor: row.Anchor, Latest: latest, Count: len(candidates)})
+	}
 }
 
 // configLookup is one per-poll ConfigDigest result, shared by containers on the same

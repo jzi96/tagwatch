@@ -90,6 +90,38 @@ func TestRepositoryCheckStatus(t *testing.T) {
 	}
 }
 
+func TestUpdateSummarySection(t *testing.T) {
+	var b strings.Builder
+	err := view.Execute(&b, monitor.Report{
+		Summaries:    []monitor.RepoSummary{{Image: "alpine", Anchor: "repo-index-docker-io-library-alpine", Latest: "2.0.0", Count: 2}},
+		Repositories: []monitor.RepositoryReport{{Image: "alpine", Anchor: "repo-index-docker-io-library-alpine", Initialized: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := b.String()
+	for _, want := range []string{
+		`id="repo-index-docker-io-library-alpine"`,
+		"Latest: <code>2.0.0</code>",
+		">2 newer versions<",
+		`href="#repo-index-docker-io-library-alpine"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+}
+
+func TestUpdateSummaryHiddenWithoutRepositories(t *testing.T) {
+	var b strings.Builder
+	if err := view.Execute(&b, monitor.Report{Summaries: []monitor.RepoSummary{{Image: "alpine", Latest: "2.0.0", Count: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), `<ul class="update-list">`) {
+		t.Fatal("summary must not render without repositories")
+	}
+}
+
 func TestReportWithoutRepositories(t *testing.T) {
 	var b strings.Builder
 	if err := view.Execute(&b, monitor.Report{}); err != nil {
