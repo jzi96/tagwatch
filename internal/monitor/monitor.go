@@ -39,18 +39,20 @@ type RunningReport struct {
 }
 
 type RepositoryReport struct {
-	Image       string
-	Canonical   string
-	Anchor      string
-	LastSuccess time.Time
-	LastAttempt time.Time
-	Initialized bool
-	TagCount    int
-	Error       string
-	History     []Event
-	Running     []RunningReport
-	Baseline    string
-	Updates     []string
+	Image         string
+	Canonical     string
+	Anchor        string
+	RegistryURL   string
+	RegistryLabel string
+	LastSuccess   time.Time
+	LastAttempt   time.Time
+	Initialized   bool
+	TagCount      int
+	Error         string
+	History       []Event
+	Running       []RunningReport
+	Baseline      string
+	Updates       []string
 }
 
 // RepoSummary is one row of the page-top summary: an image with newer versions
@@ -460,6 +462,7 @@ func (m *Monitor) makeReport(s State, now time.Time) Report {
 	for _, cfg := range m.cfg.Repositories {
 		repo, _ := config.ParseRepository(cfg.Image)
 		row := RepositoryReport{Image: cfg.Image, Canonical: repo.Name(), Anchor: anchor(repo.Name()), Baseline: cfg.Baseline}
+		row.RegistryURL, row.RegistryLabel = registryLink(repo)
 		if rs := s.Repositories[repo.Name()]; rs != nil {
 			row.LastSuccess, row.LastAttempt = rs.LastSuccess, rs.LastAttempt
 			row.Initialized, row.Error, row.TagCount = rs.Initialized, rs.Error, len(rs.Tags)
@@ -553,6 +556,29 @@ func newer(tags map[string]string, baseline string, cfg config.Repository) []str
 	}
 	sort.Slice(result, func(i, j int) bool { return config.CompareTags(result[i], result[j]) > 0 })
 	return result
+}
+
+// registryLink maps a repository to its registry web UI so readers can open the
+// image details. It returns an empty URL for registries without a known public
+// browse page (ghcr.io, gcr.io, mcr.microsoft.com, ...), so no link is rendered.
+func registryLink(repo name.Repository) (url, label string) {
+	host, path := repo.Registry.Name(), repo.RepositoryStr()
+	switch host {
+	case "index.docker.io", "docker.io", "registry-1.docker.io", "registry.hub.docker.com":
+		// Official images resolve to library/<name> and live under hub.docker.com/_/<name>.
+		if name, ok := strings.CutPrefix(path, "library/"); ok && !strings.Contains(name, "/") {
+			return "https://hub.docker.com/_/" + name, "Docker Hub"
+		}
+		return "https://hub.docker.com/r/" + path, "Docker Hub"
+	case "quay.io":
+		return "https://quay.io/repository/" + path, "Quay"
+	case "registry.gitlab.com", "gitlab.com":
+		// The registry UI is the project page; the last path element is the image.
+		if i := strings.LastIndex(path, "/"); i > 0 {
+			return "https://gitlab.com/" + path[:i], "GitLab"
+		}
+	}
+	return "", ""
 }
 
 // anchor builds a page anchor for a repository section from its canonical name.

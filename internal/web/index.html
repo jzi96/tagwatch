@@ -54,6 +54,9 @@ dd span { color:var(--muted); font-size:.8rem; font-weight:400; letter-spacing:0
 .repo-header { padding:1.25rem 1.5rem; border-bottom:1px solid var(--line); }
 .heading { justify-content:space-between; align-items:flex-start; }
 .heading h2 { min-width:0; }
+.heading-side { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:.5rem; flex-shrink:0; }
+.registry-link { border:1px solid var(--line); border-radius:2rem; padding:.2rem .65rem; text-decoration:none; font-size:.7rem; font-weight:650; white-space:nowrap; }
+.registry-link:hover { background:var(--accent-bg); border-color:var(--accent); }
 .badge { display:inline-flex; align-items:center; gap:.4rem; flex-shrink:0; border-radius:2rem; padding:.2rem .65rem; color:var(--muted); background:var(--bg); font-size:.7rem; font-weight:650; }
 .badge::before { content:""; width:.375rem; height:.375rem; border-radius:50%; background:currentColor; }
 .badge.success { color:var(--success); background:var(--success-bg); }
@@ -161,7 +164,10 @@ footer p + p { margin-top:.4rem; }
 <header class="repo-header">
 <div class="heading">
 <h2><code>{{.Image}}</code></h2>
+<div class="heading-side">
+{{if .RegistryURL}}<a class="registry-link" href="{{.RegistryURL}}" target="_blank" rel="noopener noreferrer">{{.RegistryLabel}} <span aria-hidden="true">↗</span></a>{{end}}
 {{if .Error}}<span class="badge warning">Check failed</span>{{else if .Initialized}}<span class="badge success">Checked</span>{{else}}<span class="badge">Awaiting baseline</span>{{end}}
+</div>
 </div>
 <div class="repo-meta meta"><span>Last successful check: {{time .LastSuccess}}</span><span>Last attempt: {{time .LastAttempt}}</span><span>{{.TagCount}} tracked tags</span></div>
 </header>

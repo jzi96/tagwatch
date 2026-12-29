@@ -418,6 +418,38 @@ func TestNewerAndConfiguredBaseline(t *testing.T) {
 	}
 }
 
+func TestRegistryLink(t *testing.T) {
+	for _, tt := range []struct{ image, url, label string }{
+		{"alpine", "https://hub.docker.com/_/alpine", "Docker Hub"},
+		{"linuxserver/nextcloud", "https://hub.docker.com/r/linuxserver/nextcloud", "Docker Hub"},
+		{"janzi/tagwatch", "https://hub.docker.com/r/janzi/tagwatch", "Docker Hub"},
+		{"quay.io/prometheus/node-exporter", "https://quay.io/repository/prometheus/node-exporter", "Quay"},
+		{"registry.gitlab.com/group/project/app", "https://gitlab.com/group/project", "GitLab"},
+		{"ghcr.io/janzi/tagwatch", "", ""},
+		{"mcr.microsoft.com/dotnet/runtime", "", ""},
+		{"gcr.io/distroless/static-debian12", "", ""},
+	} {
+		repo, err := config.ParseRepository(tt.image)
+		if err != nil {
+			t.Fatal(err)
+		}
+		url, label := registryLink(repo)
+		if url != tt.url || label != tt.label {
+			t.Errorf("%s: got %q %q; want %q %q", tt.image, url, label, tt.url, tt.label)
+		}
+	}
+	// The report must carry the link for rendering.
+	cfg := testConfig(t)
+	m, err := New(cfg, &fakeRegistry{tags: map[string]string{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := getReport(m).Repositories[0]
+	if row.RegistryURL != "https://hub.docker.com/_/alpine" || row.RegistryLabel != "Docker Hub" {
+		t.Fatalf("%q %q", row.RegistryURL, row.RegistryLabel)
+	}
+}
+
 func TestUpdateSummary(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Repositories[0].Baseline = "v1.9.0"

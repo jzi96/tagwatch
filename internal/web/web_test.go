@@ -90,6 +90,32 @@ func TestRepositoryCheckStatus(t *testing.T) {
 	}
 }
 
+func TestRegistryLinkRendered(t *testing.T) {
+	var b strings.Builder
+	err := view.Execute(&b, monitor.Report{Repositories: []monitor.RepositoryReport{
+		{Image: "janzi/tagwatch", RegistryURL: "https://hub.docker.com/r/janzi/tagwatch", RegistryLabel: "Docker Hub", Initialized: true},
+		{Image: "alpine", Initialized: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := b.String()
+	for _, want := range []string{
+		`href="https://hub.docker.com/r/janzi/tagwatch"`,
+		`target="_blank"`,
+		`rel="noopener noreferrer"`,
+		">Docker Hub <",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+	// Repositories without a known registry UI must not render a link.
+	if got := strings.Count(body, `class="registry-link"`); got != 1 {
+		t.Fatalf("registry links rendered = %d; want 1", got)
+	}
+}
+
 func TestUpdateSummarySection(t *testing.T) {
 	var b strings.Builder
 	err := view.Execute(&b, monitor.Report{
