@@ -4,6 +4,8 @@ A small Go service that watches public container registries and serves a plain,
 server-rendered HTML report. No JavaScript, external assets, database server, or
 automatic image updates.
 
+![Application Page](docs/img/app-page.png)
+
 ## Features
 
 - Explicit registry hosts: Microsoft Container Registry (`mcr.microsoft.com`),
